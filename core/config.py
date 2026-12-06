@@ -1,0 +1,242 @@
+from __future__ import annotations
+
+import json
+import math
+import os
+import shutil
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from uuid import uuid4
+
+
+APP_DIR = Path.home() / ".yomirai"
+LEGACY_APP_DIR = Path.home() / ".visual_novel_translator"
+DEFAULT_CAPTION_FONT_FAMILY = "Segoe UI"
+DEFAULT_CAPTION_FONT_SIZE = 14
+DEFAULT_CAPTION_BACKGROUND_OPACITY = 88
+MAX_RECT_COORDINATE = 65_536
+MAX_RECT_DIMENSION = 32_768
+MAX_RECT_AREA = 64_000_000
+
+
+def ensure_app_dir() -> Path:
+    """Create Yomirai's data directory and copy legacy data without deleting it."""
+    APP_DIR.mkdir(parents=True, exist_ok=True)
+    for filename in ("config.json", "history.db"):
+        source = LEGACY_APP_DIR / filename
+        destination = APP_DIR / filename
+        if source.is_file() and not destination.exists():
+            shutil.copy2(source, destination)
+    return APP_DIR
+
+
+@dataclass
+class CaptionBoxConfig:
+    """Persisted capture and presentation settings for one caption window."""
+
+    box_id: str = field(default_factory=lambda: uuid4().hex)
+    capture_region: dict[str, int] | None = None
+    geometry: dict[str, int] | None = None
+    font_family: str = DEFAULT_CAPTION_FONT_FAMILY
+    font_size: int = DEFAULT_CAPTION_FONT_SIZE
+    background_opacity: int = DEFAULT_CAPTION_BACKGROUND_OPACITY
+    background_color: str = ""
+    font_color: str = ""
+    locked: bool = False
+
+    @classmethod
+    def from_dict(cls, value: object) -> "CaptionBoxConfig | None":
+        if not isinstance(value, dict):
+            return None
+        region = cls._valid_rect(value.get("capture_region", value.get("region")))
+        if region is None:
+            return None
+        geometry = cls._valid_rect(value.get("geometry")) or region.copy()
+        try:
+            font_size = min(48, max(8, int(value.get("font_size", DEFAULT_CAPTION_FONT_SIZE))))
+        except (TypeError, ValueError, OverflowError):
+            font_size = DEFAULT_CAPTION_FONT_SIZE
+        box_id = value.get("box_id")
+        if not isinstance(box_id, str) or not box_id.strip():
+            box_id = uuid4().hex
+        font_family = value.get("font_family")
+        if not isinstance(font_family, str) or not font_family.strip():
+            font_family = DEFAULT_CAPTION_FONT_FAMILY
+        try:
+            background_opacity = min(
+                100,
+                max(0, int(value.get("background_opacity", DEFAULT_CAPTION_BACKGROUND_OPACITY))),
+            )
+        except (TypeError, ValueError, OverflowError):
+            background_opacity = DEFAULT_CAPTION_BACKGROUND_OPACITY
+        background_color = cls._valid_color(value.get("background_color"))
+        font_color = cls._valid_color(value.get("font_color"))
+        return cls(
+            box_id=box_id,
+            capture_region=region,
+            geometry=geometry,
+            font_family=font_family[:128],
+            font_size=font_size,
+            background_opacity=background_opacity,
+            background_color=background_color,
+            font_color=font_color,
+            locked=value.get("locked", False) is True,
+        )
+
+    @staticmethod
+    def _valid_color(value: object) -> str:
+        if not isinstance(value, str) or len(value) != 7 or not value.startswith("#"):
+            return ""
+        if any(character not in "0123456789abcdefABCDEF" for character in value[1:]):
+            return ""
+        return value.upper()
+
+    @staticmethod
+    def _valid_rect(value: object) -> dict[str, int] | None:
+        if not isinstance(value, dict):
+            return None
+        try:
+            rect = {key: int(value[key]) for key in ("left", "top", "width", "height")}
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return None
+        if (
+            abs(rect["left"]) > MAX_RECT_COORDINATE
+            or abs(rect["top"]) > MAX_RECT_COORDINATE
+            or rect["width"] <= 0
+            or rect["height"] <= 0
+            or rect["width"] > MAX_RECT_DIMENSION
+            or rect["height"] > MAX_RECT_DIMENSION
+            or rect["width"] * rect["height"] > MAX_RECT_AREA
+        ):
+            return None
+        return rect
+
+
+@dataclass
+class AppConfig:
+    region: dict[str, int] | None = None
+    overlays: list[CaptionBoxConfig] = field(default_factory=list)
+    overlay_mode: str = "both"
+    source_language: str = "JA"
+    translation_provider: str = "argos"
+    azure_translator_region: str = ""
+    theme: str = "dark"
+    popup_enabled: bool = False
+    poll_interval_ms: int = 250
+    stable_time_ms: int = 400
+    change_threshold: float = 0.75
+
+    @classmethod
+    def load(cls) -> "AppConfig":
+        config_path = ensure_app_dir() / "config.json"
+        if not config_path.exists():
+            return cls()
+        try:
+            raw = json.loads(config_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                return cls()
+            allowed = {
+                key: raw[key]
+                for key in asdict(cls()).keys()
+                if key in raw and key not in ("overlays", "popup_enabled", "theme")
+            }
+            overlays: list[CaptionBoxConfig] = []
+            seen_box_ids: set[str] = set()
+            raw_overlays = raw.get("overlays", [])
+            if isinstance(raw_overlays, list):
+                for item in raw_overlays:
+                    box = CaptionBoxConfig.from_dict(item)
+                    if box is None:
+                        continue
+                    if box.box_id in seen_box_ids:
+                        box.box_id = uuid4().hex
+                    seen_box_ids.add(box.box_id)
+                    overlays.append(box)
+            # Migrate the old region setting into the new overlay list.
+            if "overlays" not in raw and (region := CaptionBoxConfig._valid_rect(raw.get("region"))):
+                overlays = [
+                    CaptionBoxConfig(
+                        capture_region=region,
+                        geometry=region.copy(),
+                        font_size=DEFAULT_CAPTION_FONT_SIZE,
+                    )
+                ]
+            allowed["overlays"] = overlays
+            allowed["popup_enabled"] = raw.get("popup_enabled", False) is True
+            allowed["theme"] = raw.get("theme") if raw.get("theme") in ("dark", "light") else "dark"
+            if allowed.get("overlay_mode") not in ("both", "replace"):
+                allowed["overlay_mode"] = "both"
+            if allowed.get("source_language") not in ("JA", "EN"):
+                allowed["source_language"] = "JA"
+            if allowed.get("translation_provider") not in ("argos", "deepl", "azure"):
+                allowed["translation_provider"] = "argos"
+            allowed["region"] = CaptionBoxConfig._valid_rect(raw.get("region"))
+            region = allowed.get("azure_translator_region", "")
+            allowed["azure_translator_region"] = region.strip() if isinstance(region, str) else ""
+            if overlays and allowed.get("region") is None:
+                allowed["region"] = overlays[0].capture_region
+            # Clamp the saved OCR interval to the supported range.
+            try:
+                poll_interval_ms = allowed.get("poll_interval_ms", cls.poll_interval_ms)
+                if isinstance(poll_interval_ms, bool):
+                    raise ValueError("poll_interval_ms must be numeric")
+                allowed["poll_interval_ms"] = min(2000, max(50, int(poll_interval_ms)))
+            except (TypeError, ValueError, OverflowError):
+                allowed["poll_interval_ms"] = cls.poll_interval_ms
+            stable_time_ms = allowed.get("stable_time_ms", cls.stable_time_ms)
+            try:
+                stable_time_number = (
+                    float(stable_time_ms)
+                    if isinstance(stable_time_ms, (int, float))
+                    and not isinstance(stable_time_ms, bool)
+                    else None
+                )
+            except (TypeError, ValueError, OverflowError):
+                stable_time_number = None
+            if (
+                stable_time_number is not None
+                and math.isfinite(stable_time_number)
+            ):
+                # Migrate old defaults to the fastest supported interval.
+                if stable_time_number in (500, 1000):
+                    stable_time_number = 400
+                allowed["stable_time_ms"] = min(3000, max(400, round(stable_time_number)))
+            else:
+                allowed["stable_time_ms"] = cls.stable_time_ms
+            # Replace the old default but keep user-tuned thresholds.
+            threshold = allowed.get("change_threshold", cls.change_threshold)
+            try:
+                threshold_number = (
+                    float(threshold)
+                    if isinstance(threshold, (int, float)) and not isinstance(threshold, bool)
+                    else None
+                )
+            except (TypeError, ValueError, OverflowError):
+                threshold_number = None
+            if threshold_number == 2.0:
+                threshold_number = cls.change_threshold
+            if (
+                threshold_number is None or not math.isfinite(threshold_number)
+            ):
+                allowed["change_threshold"] = cls.change_threshold
+            else:
+                allowed["change_threshold"] = min(2.0, max(0.0, threshold_number))
+            return cls(**allowed)
+        except (OSError, ValueError, TypeError, OverflowError):
+            return cls()
+
+    def save(self) -> None:
+        config_path = ensure_app_dir() / "config.json"
+        self.region = self.overlays[0].capture_region if self.overlays else None
+        temporary_path = config_path.with_name(config_path.name + ".tmp")
+        try:
+            with temporary_path.open("w", encoding="utf-8", newline="\n") as output:
+                output.write(json.dumps(asdict(self), ensure_ascii=False, indent=2))
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary_path, config_path)
+        finally:
+            try:
+                temporary_path.unlink(missing_ok=True)
+            except OSError:
+                pass

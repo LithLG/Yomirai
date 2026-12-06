@@ -1,0 +1,4 @@
+-r requirements.txt
+# OCR local em japonês e inglês usando RapidOCR com ONNX Runtime CPU.
+rapidocr>=3.10,<4
+onnxruntime>=1.18,<2
