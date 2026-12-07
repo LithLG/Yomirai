@@ -16,6 +16,24 @@ Defina QT_QPA_PLATFORM como offscreen e execute python -m pytest -q.
 
 Use dublês para serviços externos e recursos do sistema nos testes. Não exija uma visual novel real ou uma chave de API para executar a suíte.
 
+## Gerar os pacotes para Windows
+
+Use um Windows de 64 bits e Python 3.12. Instale as dependências de execução e empacotamento em um ambiente virtual:
+
+```powershell
+py -3.12 -m venv .venv-build
+.\.venv-build\Scripts\python.exe -m pip install -r requirements-build.txt
+.\scripts\build_portable.ps1 -PythonExe .\.venv-build\Scripts\python.exe
+.\scripts\test_portable_zip.ps1
+winget install --id JRSoftware.InnoSetup -e --scope user
+.\scripts\build_installer.ps1
+.\scripts\test_installer.ps1
+```
+
+Os resultados são `dist/Yomirai-portable-windows-x64.zip` e `dist/Yomirai-Setup-windows-x64.exe`. Ambos usam o mesmo bundle PyInstaller e incluem o executável, runtimes, recursos visuais, a licença MIT do Yomirai e os avisos/licenças de terceiros em `THIRD_PARTY_NOTICES.md` e `THIRD_PARTY_LICENSES/`. O instalador é por usuário e não precisa de direitos de administrador; permite criar atalho na área de trabalho e adiciona atalho no menu Iniciar. A desinstalação remove os arquivos do aplicativo, mantendo as configurações e o cache locais. Os pacotes não levam testes, documentação de desenvolvimento, `.env`, configurações/cache do usuário ou modelos Argos. O app prepara os modelos Argos no primeiro uso.
+
+Para uma atualização, incremente a versão do instalador e gere os dois pacotes novamente a partir do bundle atualizado. O instalador mantém o mesmo `AppId`; o usuário instala a nova versão por cima da anterior. As configurações/cache permanecem na pasta do usuário. Não há mecanismo de atualização automática.
+
 ## Princípios de desenvolvimento
 
 - Preserve os adaptadores de OCR e tradução.

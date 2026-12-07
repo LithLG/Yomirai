@@ -10,15 +10,24 @@ A janela principal usa os arquivos de marca em `Yomirai_Identity`: o logotipo al
 
 A interface organiza captura, caixas de legenda, escolha de provedor e prévia da tradução. Argos Translate é o padrão e executa a tradução localmente; DeepL e Azure Translator são alternativas opcionais em nuvem. Temas claro/escuro, nomes acessíveis e ações com atalhos continuam disponíveis.
 
-O Yomirai é distribuído sob a licença permissiva [MIT](LICENSE), escolhida para permitir reutilização e redistribuição do código, inclusive em projetos comerciais, mantendo o aviso de copyright e a licença.
+O código original do Yomirai é distribuído sob a licença permissiva [MIT](LICENSE), escolhida para permitir reutilização e redistribuição, inclusive em projetos comerciais, mantendo o aviso de copyright e a licença. As bibliotecas, modelos OCR e o código do instalador têm licenças próprias; consulte [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) e os arquivos de licença incluídos nos pacotes antes de redistribuí-los.
 
-Este repositório contém o MVP inicial e deve ser tratado como uma base de desenvolvimento. **Não considere o produto universal, estável ou pronto para distribuição.** A compatibilidade depende das condições de captura da janela, do renderizador, da resolução, da fonte e do idioma.
+Este repositório contém o MVP inicial e deve ser tratado como uma versão beta experimental. **Não considere o produto universal nem estável.** A compatibilidade depende das condições de captura da janela, do renderizador, da resolução, da fonte e do idioma.
 
 ## Documentação
 
 - [Guia de contribuição](CONTRIBUTING.md)
 - [Contexto técnico](docs/PROJECT_CONTEXT.md)
 - [Changelog](docs/CHANGELOG.md)
+
+## Beta para Windows
+
+A versão beta **0.1.0** está disponível na página de [releases](https://github.com/LithLG/Yomirai/releases/tag/v0.1.0-beta):
+
+- [Baixar ZIP portátil](https://github.com/LithLG/Yomirai/releases/download/v0.1.0-beta/Yomirai-portable-windows-x64.zip)
+- [Baixar instalador](https://github.com/LithLG/Yomirai/releases/download/v0.1.0-beta/Yomirai-Setup-windows-x64.exe)
+
+O instalador não tem assinatura digital. O Windows pode exibir um aviso ao abri-lo.
 
 ## Visão do produto
 
@@ -70,7 +79,6 @@ A experiência desejada deve ser simples, discreta, configurável e não bloquea
 - Tradução de voz/áudio, dublagem ou geração de fala.
 - Reconstrução/inpainting do fundo coberto pelo overlay.
 - Reconhecimento automático perfeito de personagens, caixas de diálogo, menus e escolhas.
-- Empacotamento e distribuição comercial antes de validação e revisão de licenças.
 
 ## Arquitetura desejada
 
@@ -298,7 +306,7 @@ Priorize validar a instalação local e o fluxo completo antes de ampliar integr
 2. **Validação no Windows:** testar captura, popup, clique do cadeado, pausa, seleção de região, DPI, múltiplos monitores e encerramento em modo janela/borderless.
 3. **Qualidade e desempenho:** medir precisão/latência do RapidOCR e Argos em diferentes VNs; comparar traduções japonesas com DeepL/Azure sem enviar texto sem escolha explícita.
 4. **Manutenção:** separar responsabilidades de `app/main_window.py` em etapas pequenas e medir screenshot/digest antes de alterar sua execução na thread Qt.
-5. **Distribuição:** preparar empacotamento Windows e revisar licenças, tamanho, atualização e instruções antes da primeira versão pública. A licença do código já está definida como MIT; modelos Argos mantêm termos próprios.
+5. **Distribuição:** manter atualizado o inventário de licenças e validar ZIP/instalador em instalações limpas. A beta 0.1.0 inclui os avisos de terceiros e mantém o instalador sem assinatura digital.
 
 Não execute todo o roadmap de uma vez. Trabalhe em incrementos pequenos, testáveis e revisáveis.
 
