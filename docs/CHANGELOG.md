@@ -1,10 +1,18 @@
 # Changelog
 
+## 0.2.0-beta — 2026-12-07
+
+- Publicada como prerelease `v0.2.0-beta`: [baixar no GitHub](https://github.com/LithLG/Yomirai/releases/tag/v0.2.0-beta). Inclui os recursos e correções pendentes desde a 0.1.0, entre eles atalhos globais configuráveis, ícones Lucide locais e verificação de atualização por manifesto com checagem SHA-256.
+- ZIP portátil: 370.572.598 bytes (353,4 MiB), SHA-256 `3c36d49fc421feebd2cf1623f8193cafb46b822f29000a946ff147abdded4852`.
+- Instalador Windows: 244.204.496 bytes (232,9 MiB), SHA-256 `b3e97beefe71978c36d59da7728f3fed0405ebee91f6f862547b72f7951a3ab8`; Inno Setup 6.7.3, versão 0.2.0, sem assinatura digital.
+- Testes: suíte → 220 passed; validação do ZIP, incluindo conteúdo, licenças, ícones, extração e inicialização por 20 s → aprovada. Teste do instalador isolado não prosseguiu porque já existe uma instalação Yomirai registrada; ela não foi modificada.
+- Ainda pendente: validar manualmente a atualização pelo aplicativo e OCR/tradução com uma visual novel real.
+
 ## Aplicativo — 2026-12-07 — Ícones da interface com Lucide
 
 - Substituídos os ícones desenhados à mão por 18 ícones Lucide na janela principal, popup e caixas, mais dois chevrons compactos para seletores Qt. As cores acompanham o estado/tema; o renderizador usa escala 2× e cache; nenhuma dependência Python nova foi adicionada.
 - O PyInstaller inclui os SVGs; ZIP/instalador preservam as licenças ISC e MIT necessárias aos ícones derivados do Feather.
-- Testes completos: **220 passaram** na raiz e na cópia pública. `py_compile`, validação XML dos assets e prévia Qt também passaram. Build/inspeção manual do executável Windows permanecem pendentes.
+- Testes completos: **220 passaram** na raiz e na cópia pública. `py_compile`, validação XML dos assets e prévia Qt também passaram. A verificação do bundle e do ZIP aparece na entrada `0.2.0-beta` acima.
 
 ## Aplicativo — 2026-12-07 — Consulta de atualização sem API REST
 

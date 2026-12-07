@@ -27,7 +27,7 @@ Captura, OCR, tradução, cache e interface ficam em módulos separados. A captu
 - Os ícones da janela, do popup e das legendas usam 18 SVGs Lucide locais; dois recortes compactos atendem aos pequenos seletores Qt. `ui_icons.py` renderiza e recolore com `QSvgRenderer`, mantém cache e não adiciona pacote Python. O PyInstaller leva os SVGs no bundle; o ZIP/instalador copia as licenças ISC e MIT necessárias.
 - Área **Atalhos de teclado** no fim da interface, acessível pela navegação lateral, com seis comandos editáveis nesta ordem de prioridade: selecionar região, iniciar/pausar captura, mostrar/ocultar legendas, reprocessar diálogo, alternar entre original + tradução/somente tradução e abrir/fechar popup. Padrões: `Ctrl+Shift+R`, `Ctrl+Shift+C`, `Ctrl+Shift+H`, `Ctrl+Shift+D`, `Ctrl+Shift+M` e `Ctrl+Shift+P`. As configurações persistem e podem ser restauradas. No Windows, os atalhos são globais; seleção também está disponível no popup. Combinações exigem Ctrl, uma tecla final suportada e precisam ser únicas; conflitos com outros programas são informados. O texto introdutório orienta usar Ctrl/Shift/Alt e uma tecla final; cada comando tem uma descrição específica. Reprocessar diálogo requer captura ativa.
 - Credenciais de serviços em nuvem armazenadas pelo Gerenciador de Credenciais do Windows.
-- O código-fonte inclui o botão **Verificar atualização** ao lado do tema. Ele lê `updates/latest.json`, baixa o instalador oficial em segundo plano, verifica endereço, tamanho e SHA-256, e pede confirmação antes de abrir o Inno Setup. Não consulta a API REST de releases nem usa token. `scripts/generate_update_manifest.py` calcula os dados do instalador; publique a release antes de atualizar o manifesto. A beta `v0.1.0-beta` ainda não contém o botão; será necessário empacotar uma versão posterior.
+- O botão **Verificar atualização** ao lado do tema lê `updates/latest.json`, baixa o instalador oficial em segundo plano, verifica endereço, tamanho e SHA-256 e pede confirmação antes de abrir o Inno Setup. Não consulta a API REST de releases nem usa token. A versão `0.2.0-beta` já inclui o recurso; o manifesto agora aponta para essa release.
 - Testes unitários com dublês e workflow de CI no Windows.
 
 ## Limitações
@@ -54,7 +54,7 @@ Captura, OCR, tradução, cache e interface ficam em módulos separados. A captu
 
 ## Validação mais recente
 
-- Atualização mais recente: **220 testes passaram** na raiz e na cópia pública, incluindo 21 testes de SVGs Lucide/renderização de ícones.
+- Atualização mais recente: **220 testes passaram** na raiz e na cópia pública, incluindo 21 testes de SVGs Lucide/renderização de ícones. A suíte da cópia pública foi repetida após a versão `0.2.0-beta` e passou em 4,71 s.
 - A troca para `updates/latest.json` passou em 24 testes focados e em 199 testes na suíte completa à época, tanto na árvore principal quanto em `github/`.
 - O gerador foi executado com o instalador beta já existente; o tamanho e o SHA-256 calculados corresponderam ao arquivo publicado. A pasta temporária foi removida.
 - `py_compile` dos arquivos Python do atualizador passou e `git diff --check` passou; há apenas avisos do Windows sobre normalização LF/CRLF.
@@ -63,8 +63,8 @@ Captura, OCR, tradução, cache e interface ficam em módulos separados. A captu
 - Ajuste textual mais recente: rótulo **Incluir legendas do Yomirai em capturas de tela** e aviso curto sobre cliques que podem chegar ao jogo. Teste focado passou nas duas cópias; compilação estática e `git diff --check` passaram.
 - Seis descrições e introdução da seção de atalhos foram ajustadas; `test_shortcut_workspace` passou nas duas cópias. Comportamento dos atalhos inalterado.
 - Atalhos continuam limitados ao teclado; suporte aos botões laterais do mouse foi cancelado antes da implementação.
-- Atualizador: testes do manifesto e botão passaram na raiz e na cópia pública; download real/instalador em build congelado ainda não foram exercitados. Nenhum artefato foi criado.
-- Ícones Lucide: suíte atual → **220 passed** em cada cópia; 20 SVGs por árvore validados por XML e prévia Qt. O bundle/executável não foi criado; validar visualmente no Windows após próximo build.
+- Atualizador: release `v0.2.0-beta` publicada; manifesto, botão e verificação do tamanho/SHA-256 cobertos por testes. A consulta/atualização no build instalado ainda precisa de teste manual.
+- Ícones Lucide: 20 SVGs incluídos no bundle e no ZIP, com licenças ISC/MIT. Teste do ZIP validou conteúdo e licenças, extraiu o pacote e manteve o aplicativo aberto por 20 s.
 
 ## Comandos
 
@@ -75,3 +75,12 @@ Use Python 3.12. Crie um ambiente virtual, instale requirements-ocr.txt e execut
 `requirements-build.txt` inclui o runtime e o PyInstaller. `Yomirai.spec` monta um bundle em pasta e inclui os SVGs Lucide; `scripts/build_portable.ps1` cria o ZIP portátil e copia os avisos ISC/MIT necessários junto aos demais arquivos de licença. A opção `-SkipPyInstaller` atualiza avisos e recompacta sem repetir a análise demorada. `scripts/copy_runtime_licenses.py` copia arquivos de licença/aviso do ambiente de build para `THIRD_PARTY_LICENSES/` e gera `MANIFEST.txt`. `THIRD_PARTY_NOTICES.md` resume as licenças; o texto LGPLv3 está incluído para Qt/PySide. O pacote também preserva os avisos de RapidOCR e seus modelos incluídos, PyTorch, ONNX Runtime, Argos Translate e Inno Setup. Modelos de tradução Argos não são distribuídos. O código do Yomirai continua MIT.
 
 A beta 0.1.0 foi publicada como prerelease `v0.1.0-beta` em https://github.com/LithLG/Yomirai/releases/tag/v0.1.0-beta. O GitHub confirmou o upload dos dois assets e seus SHA-256 correspondem aos valores locais. `dist/Yomirai-portable-windows-x64.zip`: 353,3 MiB; SHA-256 `635DD3B197D76D06BE3734B41959F94BDFCC12751046289D5F10B959D356F3D4`. `dist/Yomirai-Setup-windows-x64.exe`: 232,8 MiB; SHA-256 `D820EE011A7D4AADECEEBC3AC3B5342B07B90F33BB200F59D73563D88E534B63`. O ZIP passou pela inspeção de conteúdo, extração em perfil temporário e inicialização do app por 20 segundos. O instalador foi recompilado e sua assinatura foi confirmada como ausente, conforme solicitado. O teste de instalação isolada deste novo executável foi interrompido pelo guard porque já existe uma instalação Yomirai registrada; a versão anterior já passou por instalação, inicialização, atualização e desinstalação. OCR/tradução numa visual novel real e SmartScreen não foram validados nesta tarefa. Atualizações são manuais, executando uma versão nova do instalador sobre a existente.
+
+### Beta 0.2.0
+
+A beta `0.2.0-beta` foi publicada como prerelease em https://github.com/LithLG/Yomirai/releases/tag/v0.2.0-beta. Commit de preparação: `c578a8e`; o manifesto em `updates/latest.json` aponta para o instalador dessa release. O GitHub confirmou ambos os assets como `uploaded` e seus tamanhos e SHA-256 coincidem com os arquivos locais:
+
+- `Yomirai-portable-windows-x64.zip`: 370.572.598 bytes (353,4 MiB); SHA-256 `3c36d49fc421feebd2cf1623f8193cafb46b822f29000a946ff147abdded4852`.
+- `Yomirai-Setup-windows-x64.exe`: 244.204.496 bytes (232,9 MiB); SHA-256 `b3e97beefe71978c36d59da7728f3fed0405ebee91f6f862547b72f7951a3ab8`. Inno Setup 6.7.3 confirmou versão de produto 0.2.0 e assinatura `NotSigned`.
+
+Build: Python 3.12.10 e PyInstaller 6.22.3. A suíte pública passou: `QT_QPA_PLATFORM=offscreen; ..\.venv\Scripts\python.exe -m pytest -q tests` → 220 passed em 4,71 s. `scripts/test_portable_zip.ps1 -StartupTimeoutSeconds 20` passou, incluindo inspeção de arquivos de desenvolvimento/dados locais, licenças e 20 ícones, extração e inicialização do app por 20 s. `scripts/test_installer.ps1` foi executado, mas seu guard interrompeu o teste antes de instalar porque já existe uma instalação Yomirai registrada em HKCU; essa instalação não foi alterada. O instalador foi compilado e checado como não assinado. OCR/tradução com uma VN real e o botão de atualização no executável instalado ainda não foram validados manualmente.
