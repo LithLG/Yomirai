@@ -4,6 +4,8 @@
 
 Yomirai é um aplicativo desktop para Windows que captura uma região da tela, reconhece diálogos em japonês ou inglês e mostra a tradução em caixas sobre a visual novel. Argos Translate é o provedor local padrão; DeepL e Azure Translator são opções de tradução em nuvem.
 
+O README público é a página de entrada para jogadores: apresenta o logotipo da marca com versões adequadas a temas claro/escuro, links de download da beta, primeiros passos, provedores, privacidade, compatibilidade e licenças. Instruções de desenvolvimento detalhadas permanecem em `CONTRIBUTING.md`.
+
 ## Arquitetura
 
 1. MSS captura as regiões configuradas.

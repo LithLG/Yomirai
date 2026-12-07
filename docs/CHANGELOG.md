@@ -1,5 +1,10 @@
 # Changelog
 
+## Documentação — 2026-12-06
+
+- Reorganizado o README público para destacar os downloads Windows, explicar a primeira utilização e resumir provedores, privacidade, compatibilidade e licenças.
+- Incluído o logotipo oficial do Yomirai, alternando entre os arquivos preto e branco conforme o tema do GitHub.
+
 ## 0.1.0-beta — 2026-12-06
 
 ### Produto e distribuição
