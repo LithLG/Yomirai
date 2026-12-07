@@ -29,7 +29,9 @@ if ($entries -notcontains "Yomirai/THIRD_PARTY_NOTICES.md") {
 foreach ($requiredLicense in @(
     "Yomirai/THIRD_PARTY_LICENSES/MANIFEST.txt",
     "Yomirai/THIRD_PARTY_LICENSES/Qt-LGPL-3.0.txt",
-    "Yomirai/THIRD_PARTY_LICENSES/Inno-Setup-License.txt"
+    "Yomirai/THIRD_PARTY_LICENSES/Inno-Setup-License.txt",
+    "Yomirai/THIRD_PARTY_LICENSES/Lucide-ISC.txt",
+    "Yomirai/THIRD_PARTY_LICENSES/Feather-MIT.txt"
 )) {
     if ($entries -notcontains $requiredLicense) {
         throw "O ZIP não contém o aviso de licença esperado: $requiredLicense"
@@ -41,12 +43,18 @@ if (-not ($entries | Where-Object { $_ -match "rapidocr-[^/]+\.dist-info/license
 foreach ($requiredAsset in @(
     "Yomirai/_internal/Yomirai_Identity/Yomirai.ico",
     "Yomirai/_internal/Yomirai_Identity/Yomirai_Icon_512.png",
-    "Yomirai/_internal/assets/icons/chevron-down.svg",
-    "Yomirai/_internal/assets/icons/chevron-up.svg"
+    "Yomirai/_internal/assets/icons/lucide/chevron-down.svg",
+    "Yomirai/_internal/assets/icons/lucide/lock-keyhole.svg",
+    "Yomirai/_internal/assets/icons/lucide/mouse-pointer.svg",
+    "Yomirai/_internal/assets/icons/lucide/select-chevron-down.svg"
 )) {
     if ($entries -notcontains $requiredAsset) {
         throw "O ZIP não contém o arquivo de runtime esperado: $requiredAsset"
     }
+}
+$iconAssets = @($entries | Where-Object { $_ -match '^Yomirai/_internal/assets/icons/lucide/[^/]+\.svg$' })
+if ($iconAssets.Count -ne 20) {
+    throw "Esperados 20 ícones Lucide no bundle; encontrados $($iconAssets.Count)."
 }
 
 $forbiddenPatterns = @(

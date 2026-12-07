@@ -1,5 +1,65 @@
 # Changelog
 
+## Aplicativo — 2026-12-07 — Ícones da interface com Lucide
+
+- Substituídos os ícones desenhados à mão por 18 ícones Lucide na janela principal, popup e caixas, mais dois chevrons compactos para seletores Qt. As cores acompanham o estado/tema; o renderizador usa escala 2× e cache; nenhuma dependência Python nova foi adicionada.
+- O PyInstaller inclui os SVGs; ZIP/instalador preservam as licenças ISC e MIT necessárias aos ícones derivados do Feather.
+- Testes completos: **220 passaram** na raiz e na cópia pública. `py_compile`, validação XML dos assets e prévia Qt também passaram. Build/inspeção manual do executável Windows permanecem pendentes.
+
+## Aplicativo — 2026-12-07 — Consulta de atualização sem API REST
+
+- O botão agora lê a versão e os dados do instalador de `updates/latest.json`, evitando a API do GitHub que bloqueou uma consulta mesmo após um único clique. O download continua conferindo o endereço, o tamanho e o SHA-256.
+- Adicionado `scripts/generate_update_manifest.py` para calcular tamanho e SHA-256 do instalador. A release precisa ser publicada antes de atualizar o manifesto.
+- A beta 0.1.0 instalada ainda não contém o atualizador novo. Nenhum pacote foi gerado ou publicado.
+- Testes direcionados de consulta e geração do manifesto: 24 passaram; suítes completas: 199 passaram na raiz e em `github/`.
+
+## Aplicativo — 2026-12-07 — Mensagens para limite da API de atualização
+
+- O atualizador distingue respostas 403/429 de limite, mostra o tempo estimado a partir dos cabeçalhos do GitHub e oferece o link manual de releases. Ele não repete chamadas até o período indicado e não inclui token pessoal.
+- Testes focados → 96 passed; suíte completa → 188 passed na raiz e em `github/`; compilação dos arquivos Python passou; `git diff --check` passou (avisos apenas de normalização LF/CRLF).
+- Nenhum pacote foi criado. O app já instalado só recebe a nova mensagem após ser reconstruído.
+
+## Aplicativo — 2026-12-07 — Verificação manual de atualizações
+
+- Adicionado ao código o botão **Verificar atualização**, junto ao controle de tema. A consulta de releases e o download são executados em segundo plano; o instalador só é iniciado depois de confirmar e verificar HTTPS, tamanho e SHA-256.
+- A beta `v0.1.0-beta` publicada ainda não contém o recurso. Não foram criados ou publicados novos pacotes.
+- Testes focados: `tests/test_update_manager.py tests/test_main_window.py` → 95 passed. Suíte completa → 187 passed na raiz e em `github/`; `py_compile` dos seis módulos/testes passou. `git diff --check` passou (apenas avisos de normalização LF/CRLF no Windows).
+
+## Aplicativo — 2026-12-07 — Descrições da seção de atalhos
+
+- Atualizados somente o texto introdutório e as descrições das seis ações conforme enviados pelo responsável. A ideia de usar botões laterais do mouse foi cancelada antes da implementação; atalhos de teclado não mudaram.
+- `tests/test_main_window.py -k shortcut_workspace` → 3 passed na raiz e na cópia pública (78 não selecionados).
+
+## Aplicativo — 2026-12-07 — Texto da opção de captura de tela
+
+- O rótulo passou a ser **Incluir legendas do Yomirai em capturas de tela**.
+- O aviso sobre o popup foi substituído por uma nota curta sobre cliques nas legendas poderem chegar ao jogo durante o movimento ou ajuste.
+- Teste direcionado da interface: 1 passou em cada cópia (80 não selecionados); `py_compile` dos quatro arquivos Python e `git diff --check` passaram. A suíte completa não foi repetida porque a alteração é textual.
+
+## Aplicativo — 2026-12-07 — Correção do flicker das legendas
+
+- Com a inclusão em gravações externas ativada, os overlays permanecem visíveis durante o OCR. A afinidade é alternada apenas para a captura interna e restaurada imediatamente; ocultação física é fallback caso a API falhe.
+- Testes: 5 focados e 173 na suíte completa passaram nas duas árvores; `py_compile` dos seis arquivos Python alterados e `git diff --check` passaram. Teste real com OBS/NVIDIA pendente.
+- Nenhum pacote novo foi criado.
+
+## Aplicativo — 2026-12-07 — Legendas em gravações de tela
+
+- Adicionada preferência para OBS/NVIDIA gravarem as janelas flutuantes do Yomirai.
+- Implementação inicial: com a opção ativada, o Yomirai ocultava as janelas durante o OCR; essa ocultação foi removida na correção registrada acima.
+- Testes locais da primeira implementação: 172 passaram nas árvores principal e pública. Teste manual com OBS/NVIDIA pendente.
+
+## Aplicativo — 2026-12-07 — Atalhos personalizáveis
+
+- Adicionada área de atalhos, em ordem de importância: selecionar região, iniciar/pausar captura, mostrar/ocultar legendas, reprocessar diálogo, alternar modo de legenda, abrir/fechar popup.
+- Combinações configuráveis, persistidas entre execuções e com opção para restaurar padrões. Registro global no Windows; conflitos são informados.
+- Testes locais: 165 passaram tanto na árvore principal quanto na cópia pública; compilação estática passou. Validação manual com jogo em foco continua pendente.
+
+## Aplicativo — 2026-12-07
+
+- Adicionado o atalho global `Ctrl+Shift+R` para selecionar região com a janela principal minimizada e um botão **Selecionar área de diálogo** no popup.
+- A janela principal volta ao estado que tinha antes da seleção. Popup e seletor reaplicam prioridade topmost no Windows; fullscreen exclusivo ainda pode impedir sua exibição.
+- Testes: 158 passaram na suíte local; registro/ordem das janelas Win32 foram verificados com dublês. Teste manual em jogo pendente.
+
 ## Documentação — 2026-12-06
 
 - Reorganizado o README público para destacar os downloads Windows, explicar a primeira utilização e resumir provedores, privacidade, compatibilidade e licenças.

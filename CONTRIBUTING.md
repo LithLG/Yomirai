@@ -32,7 +32,15 @@ winget install --id JRSoftware.InnoSetup -e --scope user
 
 Os resultados são `dist/Yomirai-portable-windows-x64.zip` e `dist/Yomirai-Setup-windows-x64.exe`. Ambos usam o mesmo bundle PyInstaller e incluem o executável, runtimes, recursos visuais, a licença MIT do Yomirai e os avisos/licenças de terceiros em `THIRD_PARTY_NOTICES.md` e `THIRD_PARTY_LICENSES/`. O instalador é por usuário e não precisa de direitos de administrador; permite criar atalho na área de trabalho e adiciona atalho no menu Iniciar. A desinstalação remove os arquivos do aplicativo, mantendo as configurações e o cache locais. Os pacotes não levam testes, documentação de desenvolvimento, `.env`, configurações/cache do usuário ou modelos Argos. O app prepara os modelos Argos no primeiro uso.
 
-Para uma atualização, incremente a versão do instalador e gere os dois pacotes novamente a partir do bundle atualizado. O instalador mantém o mesmo `AppId`; o usuário instala a nova versão por cima da anterior. As configurações/cache permanecem na pasta do usuário. Não há mecanismo de atualização automática.
+Para uma nova versão, atualize `APP_VERSION` em `core/version.py`, gere o bundle, o ZIP e o instalador e publique o instalador numa release do GitHub. Depois que o asset estiver disponível para download, execute:
+
+```powershell
+python scripts/generate_update_manifest.py --version 0.2.0-beta
+```
+
+Use a versão que acabou de publicar. O comando calcula o tamanho e o SHA-256 do instalador em `dist/` e atualiza `updates/latest.json`; confira o arquivo e publique essa alteração no branch `main` depois que a release estiver disponível. Assim, o botão **Verificar atualização** encontra a versão publicada sem consultar a API de releases. Se usar outro caminho para o instalador, informe `--installer`; para gravar em outro lugar, informe `--output`.
+
+O instalador mantém o mesmo `AppId`; o usuário instala a nova versão por cima da anterior e as configurações/cache permanecem na pasta do usuário. A versão incluída em `core/version.py` deve seguir a tag publicada, por exemplo `0.2.0-beta`.
 
 ## Princípios de desenvolvimento
 

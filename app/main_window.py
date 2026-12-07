@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import hashlib
+import subprocess
+import sys
 import time
 from pathlib import Path
 from PIL import Image
-from PySide6.QtCore import QEvent, QTimer, QPoint, QRect, QSize, QThreadPool, Qt, Slot
+from PySide6.QtCore import QEvent, QTimer, QPoint, QRect, QSize, QThreadPool, Qt, Slot, QUrl
 from PySide6.QtWidgets import QApplication
-from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
+    QCheckBox,
     QColorDialog,
     QDialog,
     QDialogButtonBox,
@@ -18,8 +21,10 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QKeySequenceEdit,
     QMainWindow,
     QMessageBox,
+    QProgressDialog,
     QPushButton,
     QToolButton,
     QScrollArea,
@@ -31,8 +36,10 @@ from PySide6.QtWidgets import (
 from mss import MSS
 
 from capture.region_selector import RegionSelector
+from capture.global_hotkey import GlobalHotkeyRegistry, windows_hotkey
+from capture.window_z_order import ensure_native_topmost
 from core.argos_setup_task import ArgosModelSetupTask
-from core.config import AppConfig, CaptionBoxConfig
+from core.config import AppConfig, CaptionBoxConfig, DEFAULT_SHORTCUTS
 from core.credentials import (
     clear_legacy_deepl_key,
     load_azure_translator_key,
@@ -41,11 +48,51 @@ from core.credentials import (
     save_deepl_key,
 )
 from core.pipeline import ProcessingTask, TranslationPipeline
+from core.update_manager import RELEASES_PAGE_URL, UpdateInfo, UpdateManager, UpdateWorker
+from core.version import APP_VERSION
 from overlay.translation_overlay import TranslationOverlay
 from overlay.floating_popup import FloatingPopup
 from ui_icons import arrow_asset_paths, icon
 
 CAPTION_OVERLAY_THEME = "dark"
+SHORTCUT_SETTINGS = (
+    (
+        "select_region",
+        "region_selection_shortcut",
+        "Selecionar região do diálogo",
+        "Abre a ferramenta para selecionar a área da tela onde os diálogos serão reconhecidos.",
+    ),
+    (
+        "toggle_capture",
+        "capture_toggle_shortcut",
+        "Iniciar ou pausar captura",
+        "Inicia ou pausa a leitura automática das regiões configuradas.",
+    ),
+    (
+        "toggle_overlays",
+        "overlay_toggle_shortcut",
+        "Mostrar ou ocultar legendas",
+        "Exibe ou oculta todas as caixas de legenda sem interromper a captura.",
+    ),
+    (
+        "reprocess_dialogue",
+        "reprocess_dialogue_shortcut",
+        "Reprocessar diálogo",
+        "Realiza uma nova leitura da região configurada e solicita uma nova tradução.",
+    ),
+    (
+        "toggle_overlay_mode",
+        "overlay_mode_toggle_shortcut",
+        "Alternar modo das legendas",
+        "Alterna entre a exibição do texto original com tradução ou somente a tradução.",
+    ),
+    (
+        "toggle_popup",
+        "popup_toggle_shortcut",
+        "Abrir ou fechar popup",
+        "Exibe ou oculta o painel flutuante de controles do Yomirai.",
+    ),
+)
 
 
 class MainWindow(QMainWindow):
@@ -109,7 +156,11 @@ class MainWindow(QMainWindow):
         self._next_candidate_due = 0.0
         self._last_submitted_digest = ""
         self._last_text = ""
-        self.overlay = TranslationOverlay("default", theme=CAPTION_OVERLAY_THEME)
+        self.overlay = TranslationOverlay(
+            "default",
+            theme=CAPTION_OVERLAY_THEME,
+            exclude_from_capture=not self.config.include_captions_in_external_capture,
+        )
         for index, box in enumerate(self.box_configs):
             overlay = self.overlay if index == 0 else TranslationOverlay(
                 box.box_id,
@@ -118,6 +169,7 @@ class MainWindow(QMainWindow):
                 background_opacity=box.background_opacity,
                 locked=box.locked,
                 theme=CAPTION_OVERLAY_THEME,
+                exclude_from_capture=not self.config.include_captions_in_external_capture,
             )
             self._configure_overlay(box, overlay)
             self.box_overlays[box.box_id] = overlay
@@ -140,6 +192,15 @@ class MainWindow(QMainWindow):
         self._selector: RegionSelector | None = None
         self._popup: FloatingPopup | None = None
         self._popup_closed_by_user = False
+        self._global_hotkeys: GlobalHotkeyRegistry | None = None
+        self._local_shortcuts: dict[str, QShortcut] = {}
+        self._active_shortcut_bindings: dict[str, tuple[str, object]] = {}
+        self._shortcut_editing = False
+        self._update_worker: UpdateWorker | None = None
+        self._update_operation = ""
+        self._update_progress_dialog: QProgressDialog | None = None
+        self._last_update_progress = -1
+        self._last_update_progress_mb = -1
 
         self._build_ui()
         self._bind_shortcuts()
@@ -202,7 +263,13 @@ class MainWindow(QMainWindow):
         self.nav_capture_button = nav_button("  Captura", "capture", "navButton")
         self.nav_boxes_button = nav_button("  Caixas de legenda", "add", "navButton")
         self.nav_translation_button = nav_button("  Tradução e chave", "translate", "navButton")
-        self.nav_items = [self.nav_capture_button, self.nav_boxes_button, self.nav_translation_button]
+        self.nav_shortcuts_button = nav_button("  Atalhos", "keyboard", "navButton")
+        self.nav_items = [
+            self.nav_capture_button,
+            self.nav_boxes_button,
+            self.nav_translation_button,
+            self.nav_shortcuts_button,
+        ]
         self._sidebar_compact = False
         side.addStretch(1)
         side_status = QFrame()
@@ -243,6 +310,14 @@ class MainWindow(QMainWindow):
         self.theme_button.setToolTip("Alternar entre o tema claro e o tema escuro")
         self.theme_button.clicked.connect(self._toggle_theme)
         topbar.addWidget(self.theme_button)
+        self.update_button = QPushButton("Verificar atualização")
+        self.update_button.setObjectName("updateButton")
+        self.update_button.setIcon(icon("refresh", self._ui_icon_color))
+        self.update_button.setIconSize(QSize(18, 18))
+        self.update_button.setAccessibleName("Verificar atualizações do Yomirai")
+        self.update_button.setToolTip("Consultar e instalar uma versão mais recente do Yomirai")
+        self.update_button.clicked.connect(self._check_for_updates)
+        topbar.addWidget(self.update_button)
         workspace_layout.addLayout(topbar)
 
         self.main_scroll = QScrollArea()
@@ -304,13 +379,18 @@ class MainWindow(QMainWindow):
         actions.setSpacing(8)
         primary_actions = QHBoxLayout()
         primary_actions.setSpacing(9)
-        self.select_button = QPushButton("Selecionar região")
+        self.select_button = QPushButton(
+            f"Selecionar região  ·  {self.config.region_selection_shortcut}"
+        )
         self.select_button.setIcon(icon("pointer", "#ffffff"))
         self.select_button.setIconSize(QSize(18, 18))
         self.select_button.setObjectName("primaryButton")
         self.select_button.setMinimumHeight(44)
         self.select_button.setAccessibleName("Selecionar região de diálogo")
-        self.select_button.setToolTip("Selecione a área do jogo que contém o diálogo")
+        self.select_button.setToolTip(
+            "Selecione a área do jogo que contém o diálogo. "
+            f"Atalho global: {self.config.region_selection_shortcut}."
+        )
         self.select_button.clicked.connect(lambda: self._select_region())
         self.start_button = QPushButton("Iniciar captura")
         self.start_button.setIcon(icon("play", self._ui_icon_color))
@@ -374,6 +454,30 @@ class MainWindow(QMainWindow):
         language_column.addWidget(self.source_language_combo)
         preferences.addLayout(language_column, 1)
         pref_layout.addLayout(preferences)
+        self.external_capture_checkbox = QCheckBox(
+            "Incluir legendas do Yomirai em capturas de tela"
+        )
+        self.external_capture_checkbox.setObjectName("externalCaptureOption")
+        self.external_capture_checkbox.setAccessibleName(
+            "Incluir as legendas do Yomirai em capturas de tela"
+        )
+        self.external_capture_checkbox.setToolTip(
+            "Permite que OBS e NVIDIA capturem as janelas flutuantes do Yomirai. "
+            "Durante o OCR, o Yomirai as exclui temporariamente apenas da imagem lida, mantendo-as visíveis na tela."
+        )
+        self.external_capture_checkbox.setChecked(
+            self.config.include_captions_in_external_capture
+        )
+        self.external_capture_checkbox.toggled.connect(
+            self._set_captions_in_external_capture
+        )
+        pref_layout.addWidget(self.external_capture_checkbox)
+        self.external_capture_help = QLabel(
+            "Com a opção ativa, cliques ao mover ou ajustar as legendas podem chegar ao jogo e avançar diálogos."
+        )
+        self.external_capture_help.setObjectName("muted")
+        self.external_capture_help.setWordWrap(True)
+        pref_layout.addWidget(self.external_capture_help)
         page_layout.addWidget(preferences_card)
 
         box_section = QFrame()
@@ -749,9 +853,70 @@ class MainWindow(QMainWindow):
         result_row.addWidget(translated_card, 1)
         page_layout.addLayout(result_row)
 
-        footer = QLabel("Ctrl+Shift+H  ·  Mostrar ou ocultar legendas")
-        footer.setObjectName("muted")
-        page_layout.addWidget(footer)
+        shortcut_card = QFrame()
+        shortcut_card.setObjectName("card")
+        shortcut_card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        shortcut_layout = QVBoxLayout(shortcut_card)
+        shortcut_layout.setContentsMargins(18, 17, 18, 17)
+        shortcut_layout.setSpacing(11)
+        shortcut_title = QLabel("Atalhos de teclado")
+        shortcut_title.setObjectName("sectionHeading")
+        shortcut_layout.addWidget(shortcut_title)
+        shortcut_description = QLabel(
+            "Personalize os comandos do Yomirai.\n"
+            "Use Ctrl/Shift/Alt, e uma tecla final."
+        )
+        shortcut_description.setObjectName("muted")
+        shortcut_description.setWordWrap(True)
+        shortcut_layout.addWidget(shortcut_description)
+        self.shortcut_editors: dict[str, QKeySequenceEdit] = {}
+        for action_id, config_field, label_text, description_text in SHORTCUT_SETTINGS:
+            row = QFrame(shortcut_card)
+            row.setObjectName("shortcutRow")
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(13, 10, 13, 10)
+            row_layout.setSpacing(14)
+            copy_layout = QVBoxLayout()
+            copy_layout.setSpacing(3)
+            action_label = QLabel(label_text, row)
+            action_label.setObjectName("shortcutTitle")
+            description = QLabel(description_text, row)
+            description.setObjectName("muted")
+            description.setWordWrap(True)
+            copy_layout.addWidget(action_label)
+            copy_layout.addWidget(description)
+            row_layout.addLayout(copy_layout, 1)
+            editor = QKeySequenceEdit(row)
+            editor.setObjectName("shortcutEditor")
+            editor.setMaximumSequenceLength(1)
+            editor.setKeySequence(QKeySequence(getattr(self.config, config_field)))
+            editor.setAccessibleName(f"Atalho para {label_text.lower()}")
+            editor.setToolTip("Clique e pressione uma combinação com Ctrl")
+            editor.setMinimumWidth(190)
+            self.shortcut_editors[action_id] = editor
+            row_layout.addWidget(editor, 0, Qt.AlignmentFlag.AlignVCenter)
+            shortcut_layout.addWidget(row)
+
+        self.shortcut_status_label = QLabel()
+        self.shortcut_status_label.setObjectName("shortcutStatus")
+        self.shortcut_status_label.setWordWrap(True)
+        shortcut_layout.addWidget(self.shortcut_status_label)
+        shortcut_actions = QHBoxLayout()
+        shortcut_actions.addStretch(1)
+        self.shortcut_reset_button = QPushButton("Restaurar padrões")
+        self.shortcut_reset_button.setObjectName("secondaryButton")
+        self.shortcut_reset_button.setAccessibleName("Restaurar atalhos padrão")
+        self.shortcut_reset_button.setToolTip("Voltar aos atalhos originais do Yomirai")
+        self.shortcut_reset_button.clicked.connect(self._restore_shortcut_defaults)
+        shortcut_actions.addWidget(self.shortcut_reset_button)
+        self.shortcut_save_button = QPushButton("Salvar atalhos")
+        self.shortcut_save_button.setObjectName("primaryButton")
+        self.shortcut_save_button.setAccessibleName("Salvar atalhos personalizados")
+        self.shortcut_save_button.clicked.connect(self._save_shortcut_settings)
+        shortcut_actions.addWidget(self.shortcut_save_button)
+        shortcut_layout.addLayout(shortcut_actions)
+        page_layout.addWidget(shortcut_card)
+        self.shortcut_card = shortcut_card
         page_layout.addStretch(1)
         self.main_scroll.setWidget(page)
         self._install_scroll_wheel_routing(page)
@@ -769,10 +934,14 @@ class MainWindow(QMainWindow):
         self.nav_translation_button.clicked.connect(
             lambda: self._navigate_to(key_card, self.nav_translation_button)
         )
+        self.nav_shortcuts_button.clicked.connect(
+            lambda: self._navigate_to(shortcut_card, self.nav_shortcuts_button)
+        )
         self._navigation_sections = [
             (self.nav_capture_button, capture_card),
             (self.nav_boxes_button, box_section),
             (self.nav_translation_button, key_card),
+            (self.nav_shortcuts_button, shortcut_card),
         ]
         self.main_scroll.verticalScrollBar().valueChanged.connect(
             self._sync_navigation_to_scroll
@@ -793,6 +962,11 @@ class MainWindow(QMainWindow):
             view.viewport().installEventFilter(self)
 
     def eventFilter(self, watched, event) -> bool:
+        if self._is_shortcut_editor_widget(watched):
+            if event.type() == QEvent.Type.FocusIn:
+                self._pause_shortcuts_for_editing()
+            elif event.type() == QEvent.Type.FocusOut:
+                QTimer.singleShot(0, self._resume_shortcuts_after_editing)
         if event.type() == QEvent.Type.Wheel and hasattr(self, "main_scroll"):
             delta = event.pixelDelta().y()
             if not delta:
@@ -803,6 +977,30 @@ class MainWindow(QMainWindow):
             event.accept()
             return True
         return super().eventFilter(watched, event)
+
+    def _is_shortcut_editor_widget(self, watched) -> bool:
+        return isinstance(watched, QWidget) and any(
+            editor is watched or editor.isAncestorOf(watched)
+            for editor in getattr(self, "shortcut_editors", {}).values()
+        )
+
+    def _pause_shortcuts_for_editing(self) -> None:
+        if self._shortcut_editing:
+            return
+        self._shortcut_editing = True
+        if self._global_hotkeys is not None:
+            self._global_hotkeys.close()
+        for shortcut in self._local_shortcuts.values():
+            shortcut.setEnabled(False)
+
+    def _resume_shortcuts_after_editing(self) -> None:
+        if not self._shortcut_editing:
+            return
+        focused = QApplication.focusWidget()
+        if focused is not None and self._is_shortcut_editor_widget(focused):
+            return
+        self._shortcut_editing = False
+        self._bind_shortcuts()
 
     def _navigate_to(self, section: QWidget, button: QPushButton) -> None:
         page = self.main_scroll.widget()
@@ -840,7 +1038,9 @@ class MainWindow(QMainWindow):
             return
         muted = "#9aa5b1" if self.config.theme == "dark" else "#687581"
         active = self._ui_icon_color
-        for button, name in zip(self.nav_items, ("capture", "add", "translate")):
+        for button, name in zip(
+            self.nav_items, ("capture", "add", "translate", "keyboard")
+        ):
             button.setIcon(icon(name, active if button.isChecked() else muted))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
@@ -881,7 +1081,7 @@ class MainWindow(QMainWindow):
             self._update_brand_logo()
         for button, label in zip(
             self.nav_items,
-            ("Captura", "Caixas de legenda", "Tradução e chave"),
+            ("Captura", "Caixas de legenda", "Tradução e chave", "Atalhos"),
         ):
             button.setText("" if compact else f"  {label}")
             button.setToolTip(label if compact else "Ir para " + label.lower())
@@ -906,6 +1106,9 @@ class MainWindow(QMainWindow):
 
     def _configure_overlay(self, box: CaptionBoxConfig, overlay: TranslationOverlay) -> None:
         overlay.box_id = box.box_id
+        overlay.set_capture_excluded(
+            not self.config.include_captions_in_external_capture
+        )
         overlay.set_display_name(self._box_display_name(box.box_id))
         overlay.set_box_font(box.font_family, box.font_size)
         overlay.set_colors(box.background_color, box.font_color)
@@ -1020,6 +1223,43 @@ class MainWindow(QMainWindow):
         self.config.region = self.box_configs[0].capture_region if self.box_configs else None
         self.region = self.config.region
         self.config.save()
+
+    def _set_captions_in_external_capture(self, include: bool) -> None:
+        include = bool(include)
+        self.config.include_captions_in_external_capture = include
+        overlays = set(self.box_overlays.values()) | {self.overlay}
+        windows = list(overlays)
+        if self._popup is not None:
+            windows.append(self._popup)
+        failed = [
+            window
+            for window in windows
+            if not window.set_capture_excluded(not include)
+        ]
+        try:
+            self.config.save()
+        except OSError as exc:
+            previous = not include
+            self.config.include_captions_in_external_capture = previous
+            self.external_capture_checkbox.blockSignals(True)
+            self.external_capture_checkbox.setChecked(previous)
+            self.external_capture_checkbox.blockSignals(False)
+            for window in windows:
+                window.set_capture_excluded(not previous)
+            self.status_label.setText(
+                f"Não foi possível salvar a preferência de gravação: {exc}"
+            )
+            return
+        if failed:
+            self.status_label.setText(
+                "O Windows não conseguiu alterar a visibilidade de todas as legendas nas gravações."
+            )
+        elif include:
+            self.status_label.setText(
+                "Legendas liberadas para gravação externa. O OCR do Yomirai continuará evitando autocaptura."
+            )
+        else:
+            self.status_label.setText("Legendas ocultas das gravações externas.")
 
     def _toggle_box_lock(self, box_id: str) -> None:
         box = next((item for item in self.box_configs if item.box_id == box_id), None)
@@ -1193,6 +1433,155 @@ class MainWindow(QMainWindow):
     def _toggle_theme(self) -> None:
         self.apply_theme("light" if self.config.theme == "dark" else "dark")
 
+    def _check_for_updates(self) -> None:
+        if self._update_worker is not None:
+            return
+        self._update_operation = "check"
+        self.update_button.setEnabled(False)
+        self.update_button.setText("Verificando…")
+        worker = UpdateWorker(
+            lambda _progress, _cancel: UpdateManager().check_for_update(APP_VERSION)
+        )
+        self._connect_update_worker(worker)
+        self._update_worker = worker
+        self.thread_pool.start(worker)
+
+    def _connect_update_worker(self, worker: UpdateWorker) -> None:
+        worker.signals.finished.connect(self._on_update_worker_finished)
+        worker.signals.failed.connect(self._on_update_worker_failed)
+        worker.signals.cancelled.connect(self._on_update_worker_cancelled)
+        worker.signals.progress.connect(self._on_update_download_progress)
+
+    def _on_update_worker_finished(self, result: object) -> None:
+        operation = self._update_operation
+        self._reset_update_controls()
+        if operation == "check":
+            self._on_update_check_finished(result)
+        elif operation == "download" and isinstance(result, Path):
+            self._launch_update_installer(result)
+
+    def _on_update_worker_failed(self, message: str) -> None:
+        self._reset_update_controls()
+        QMessageBox.warning(self, "Atualização", message)
+
+    def _on_update_worker_cancelled(self) -> None:
+        self._reset_update_controls()
+
+    def _reset_update_controls(self) -> None:
+        self._update_worker = None
+        self._update_operation = ""
+        if self._update_progress_dialog is not None:
+            self._update_progress_dialog.close()
+            self._update_progress_dialog.deleteLater()
+            self._update_progress_dialog = None
+        self.update_button.setEnabled(True)
+        self.update_button.setText("Verificar atualização")
+
+    def _on_update_check_finished(self, result: object) -> None:
+        if result is None:
+            QMessageBox.information(
+                self,
+                "Atualização",
+                f"O Yomirai já está na versão mais recente ({APP_VERSION}).",
+            )
+            return
+        if not isinstance(result, UpdateInfo):
+            QMessageBox.warning(self, "Atualização", "O GitHub retornou uma resposta inválida.")
+            return
+        if not getattr(sys, "frozen", False):
+            if self._confirm_yes_no(
+                "Atualização disponível",
+                f"A versão {result.version} está disponível. Esta cópia de desenvolvimento não pode ser substituída automaticamente. Deseja abrir a página oficial de downloads?",
+            ):
+                QDesktopServices.openUrl(QUrl(RELEASES_PAGE_URL))
+            return
+        size_mb = max(1, round(result.asset_size / (1024 * 1024)))
+        if not self._confirm_yes_no(
+            "Atualização disponível",
+            f"A versão {result.version} está disponível ({size_mb} MB). Deseja baixar e instalar agora? O Yomirai será fechado durante a atualização.",
+        ):
+            return
+        self._start_update_download(result)
+
+    def _start_update_download(self, update: UpdateInfo) -> None:
+        self._update_operation = "download"
+        self.update_button.setEnabled(False)
+        self.update_button.setText("Baixando atualização…")
+        self._last_update_progress = -1
+        self._last_update_progress_mb = -1
+        progress = QProgressDialog(
+            f"Baixando o instalador da versão {update.version}…",
+            "Cancelar",
+            0,
+            100,
+            self,
+        )
+        progress.setWindowTitle("Atualização do Yomirai")
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.setAutoClose(False)
+        progress.setAutoReset(False)
+        progress.canceled.connect(self._cancel_update_download)
+        self._update_progress_dialog = progress
+        progress.show()
+
+        worker = UpdateWorker(
+            lambda callback, cancel_event: UpdateManager().download_installer(
+                update,
+                progress_callback=callback,
+                cancel_event=cancel_event,
+            )
+        )
+        self._connect_update_worker(worker)
+        self._update_worker = worker
+        self.thread_pool.start(worker)
+
+    def _cancel_update_download(self) -> None:
+        if self._update_worker is not None:
+            self._update_worker.cancel()
+
+    def _on_update_download_progress(self, downloaded: int, total: int) -> None:
+        if total <= 0 or self._update_progress_dialog is None:
+            return
+        percentage = min(100, int(downloaded * 100 / total))
+        if percentage != self._last_update_progress:
+            self._update_progress_dialog.setValue(percentage)
+            self._last_update_progress = percentage
+        downloaded_mb = downloaded // (1024 * 1024)
+        if downloaded_mb != self._last_update_progress_mb:
+            total_mb = max(1, round(total / (1024 * 1024)))
+            self._update_progress_dialog.setLabelText(
+                f"Baixando instalador: {downloaded_mb} MB de {total_mb} MB…"
+            )
+            self._last_update_progress_mb = downloaded_mb
+
+    def _launch_update_installer(self, installer: Path) -> None:
+        if not installer.is_file():
+            QMessageBox.warning(self, "Atualização", "O instalador baixado não foi encontrado.")
+            return
+        if sys.platform != "win32":
+            QMessageBox.information(
+                self,
+                "Atualização baixada",
+                "O instalador foi baixado e verificado, mas só pode ser executado no Windows.",
+            )
+            return
+        install_directory = Path(sys.executable).resolve().parent
+        try:
+            subprocess.Popen(
+                [str(installer), f'/DIR="{install_directory}"'],
+                cwd=str(install_directory),
+                close_fds=True,
+            )
+        except OSError as exc:
+            QMessageBox.warning(
+                self,
+                "Atualização",
+                f"Não foi possível iniciar o instalador. O arquivo verificado continua disponível em:\n{installer}\n\nDetalhes: {exc}",
+            )
+            return
+        self.close()
+
     def _update_brand_logo(self) -> None:
         if not hasattr(self, "brand_logo"):
             return
@@ -1243,7 +1632,10 @@ class MainWindow(QMainWindow):
             f"QLabel#heroTitle {{ font-size:29px; font-weight:750; }}"
             f"QLabel#muted {{ color:{muted}; }}"
             f"QLabel#boxTitle {{ font-size:14px; font-weight:700; }}"
+            f"QLabel#shortcutTitle {{ font-size:13px; font-weight:650; }}"
+            f"QLabel#shortcutStatus {{ background:{soft_accent}; color:{muted}; border-radius:8px; padding:8px 10px; }}"
             f"QFrame#card,QFrame#boxCard {{ background:{panel}; border:1px solid {border}; border-radius:13px; }}"
+            f"QFrame#shortcutRow {{ background:{field}; border:1px solid {border}; border-radius:10px; }}"
             f"QFrame#heroCard {{ background:{hero}; border:1px solid {border}; border-radius:16px; }}"
             f"QFrame#translationCard {{ background:{soft_accent}; border:1px solid {border}; border-radius:13px; }}"
             f"QFrame#sideStatus {{ background:{panel}; border:1px solid {border}; border-radius:11px; }}"
@@ -1262,15 +1654,20 @@ class MainWindow(QMainWindow):
             f"QLabel#statusLabel {{ background:{soft_accent}; color:{accent}; border-radius:8px; padding:9px 11px; font-weight:600; }}"
             f"QLabel#previewOriginal {{ color:{muted}; font-size:14px; }}"
             f"QLabel#previewTranslation {{ color:{fg}; font-size:16px; font-weight:650; }}"
+            f"QCheckBox#externalCaptureOption {{ color:{fg}; spacing:9px; font-weight:650; }}"
+            f"QCheckBox#externalCaptureOption::indicator {{ width:17px; height:17px; border:1px solid {border}; border-radius:5px; background:{field}; }}"
+            f"QCheckBox#externalCaptureOption::indicator:checked {{ background:{accent}; border-color:{accent}; }}"
             f"QLabel#emptyState {{ background:{panel}; color:{muted}; border:1px dashed {border}; border-radius:12px; padding:24px; }}"
             f"QFrame#divider {{ color:{border}; max-height:1px; }}"
             f"QLineEdit,QComboBox,QSpinBox {{ background:{field}; border:1px solid {border}; border-radius:8px; padding:8px 10px; min-height:22px; selection-background-color:{accent}; }}"
+            f"QKeySequenceEdit {{ background:{field}; border:1px solid {border}; border-radius:8px; padding:4px 8px; min-height:30px; }}"
             f"QComboBox::drop-down {{ border:0; width:28px; }}"
             f'QComboBox::down-arrow {{ image:url("{arrow_down}"); width:10px; height:8px; }}'
             f"QSpinBox::up-button,QSpinBox::down-button {{ width:22px; border:0; background:transparent; }}"
             f'QSpinBox::up-arrow {{ image:url("{arrow_up}"); width:9px; height:6px; }}'
             f'QSpinBox::down-arrow {{ image:url("{arrow_down}"); width:9px; height:6px; }}'
             f"QLineEdit:focus,QComboBox:focus,QSpinBox:focus {{ border:1px solid {accent}; }}"
+            f"QKeySequenceEdit:focus {{ border:1px solid {accent}; }}"
             f"QPushButton {{ background:{field}; border:1px solid {border}; border-radius:8px; padding:9px 12px; font-weight:600; }}"
             f"QPushButton:hover {{ background:{hover}; }}"
             f"QPushButton#navButton {{ background:transparent; border:0; border-radius:8px; color:{muted}; text-align:left; padding:10px 11px; }}"
@@ -1278,6 +1675,7 @@ class MainWindow(QMainWindow):
             f"QPushButton#navButton:checked {{ background:{soft_accent}; color:{accent}; font-weight:700; }}"
             f"QPushButton#navButton:focus {{ border:1px solid {accent}; }}"
             f"QPushButton#themeButton {{ background:transparent; }}"
+            f"QPushButton#updateButton {{ background:{soft_accent}; color:{accent}; border-color:{border}; }}"
             f"QPushButton#primaryButton {{ background:{accent}; color:white; border:0; }}"
             f"QPushButton#primaryButton:hover {{ background:{'#849aff' if dark else '#3859ca'}; }}"
             f"QPushButton#secondaryButton {{ background:{soft_accent}; color:{accent}; border-color:{border}; }}"
@@ -1298,6 +1696,7 @@ class MainWindow(QMainWindow):
         self.theme_button.setAccessibleName(f"Alterar para tema {theme_action}")
         self.theme_button.setToolTip(f"Mudar a aparência para o tema {theme_action}")
         self.theme_button.setIcon(icon("theme", accent))
+        self.update_button.setIcon(icon("refresh", accent))
         self.select_button.setIcon(icon("pointer", "#ffffff"))
         self._sync_capture_control()
         self.popup_button.setIcon(icon("popup", accent))
@@ -1354,6 +1753,7 @@ class MainWindow(QMainWindow):
                 self.config.theme,
                 self._timer.isActive(),
                 source_language=self.pipeline.source_language,
+                exclude_from_capture=not self.config.include_captions_in_external_capture,
             )
             self._popup.setWindowIcon(self.windowIcon())
             icon_path = self._identity_dir / "Yomirai_Icon_512.png"
@@ -1373,12 +1773,15 @@ class MainWindow(QMainWindow):
                 self._popup.compact_button.setToolTip("Yomirai — passe o mouse para expandir")
             self._popup.show_main.connect(self._show_main_window)
             self._popup.toggle_capture.connect(self._toggle_capture)
+            self._popup.select_region.connect(self._select_region)
             self._popup.source_language_changed.connect(self._set_source_language_from_popup)
             self._popup.closed.connect(self._on_popup_closed)
         self._popup.refresh_capture_state()
         self._popup.set_source_language(self.pipeline.source_language)
+        self._sync_region_selection_shortcut_ui()
         self._popup.show()
         self._popup.raise_()
+        QTimer.singleShot(0, lambda: ensure_native_topmost(self._popup) if self._popup else None)
         self.config.popup_enabled = True
         self.config.save()
         self._sync_popup_control(is_open=True)
@@ -1419,7 +1822,201 @@ class MainWindow(QMainWindow):
             self._popup.collapse()
 
     def _bind_shortcuts(self) -> None:
-        QShortcut(QKeySequence("Ctrl+Shift+H"), self, activated=self._toggle_overlay_visibility)
+        self._install_shortcut_bindings(
+            self._configured_shortcut_bindings(), strict=False, persist=False
+        )
+
+    def _shortcut_callbacks(self) -> dict[str, object]:
+        return {
+            "select_region": self._select_region,
+            "toggle_capture": self._toggle_capture,
+            "toggle_overlays": self._toggle_overlay_visibility,
+            "reprocess_dialogue": self._reprocess_dialogue,
+            "toggle_overlay_mode": self._toggle_overlay_mode,
+            "toggle_popup": self._toggle_popup,
+        }
+
+    def _configured_shortcut_bindings(self) -> dict[str, tuple[str, object]]:
+        callbacks = self._shortcut_callbacks()
+        return {
+            action_id: (getattr(self.config, config_field), callbacks[action_id])
+            for action_id, config_field, _label, _description in SHORTCUT_SETTINGS
+        }
+
+    def _install_shortcut_bindings(
+        self,
+        bindings: dict[str, tuple[str, object]],
+        *,
+        strict: bool,
+        persist: bool,
+    ) -> bool:
+        previous = dict(self._active_shortcut_bindings)
+        if self._global_hotkeys is not None:
+            self._global_hotkeys.close()
+        for shortcut in self._local_shortcuts.values():
+            shortcut.setEnabled(False)
+            shortcut.deleteLater()
+        self._local_shortcuts.clear()
+
+        app = QApplication.instance()
+        registry = None
+        if app is not None:
+            registry = GlobalHotkeyRegistry(
+                app,
+                bindings,
+                enabled=QApplication.platformName() != "offscreen",
+            )
+        if strict and registry is not None and registry.available and registry.errors:
+            failed_actions = set(registry.errors)
+            registry.close()
+            self._global_hotkeys = None
+            self._active_shortcut_bindings = {}
+            if previous:
+                self._install_shortcut_bindings(
+                    previous, strict=False, persist=False
+                )
+            for action_id, (sequence, _callback) in previous.items():
+                if action_id in self.shortcut_editors:
+                    self.shortcut_editors[action_id].setKeySequence(QKeySequence(sequence))
+            failed_labels = [
+                label
+                for action_id, _field, label, _description in SHORTCUT_SETTINGS
+                if action_id in failed_actions
+            ]
+            self.shortcut_status_label.setText(
+                "Não foi possível registrar globalmente: "
+                + ", ".join(failed_labels)
+                + ". As configurações anteriores foram mantidas; escolha outra combinação."
+            )
+            return False
+
+        self._global_hotkeys = registry
+        self._active_shortcut_bindings = dict(bindings)
+        registered = registry.registered_actions if registry is not None else set()
+        local_shortcuts_available = QApplication.platformName() != "offscreen"
+        for action_id, (sequence, callback) in bindings.items():
+            if registry is not None and registry.available and action_id in registered:
+                continue
+            if not local_shortcuts_available or not QKeySequence(sequence).count():
+                continue
+            shortcut = QShortcut(QKeySequence(sequence), self)
+            shortcut.setContext(Qt.ShortcutContext.ApplicationShortcut)
+            shortcut.activated.connect(callback)
+            self._local_shortcuts[action_id] = shortcut
+
+        if persist:
+            previous_config = {
+                config_field: getattr(self.config, config_field)
+                for _action_id, config_field, _label, _description in SHORTCUT_SETTINGS
+            }
+            for action_id, config_field, _label, _description in SHORTCUT_SETTINGS:
+                setattr(self.config, config_field, bindings[action_id][0])
+            try:
+                self.config.save()
+            except OSError as exc:
+                for config_field, value in previous_config.items():
+                    setattr(self.config, config_field, value)
+                if previous:
+                    self._install_shortcut_bindings(
+                        previous, strict=False, persist=False
+                    )
+                for action_id, (sequence, _callback) in previous.items():
+                    self.shortcut_editors[action_id].setKeySequence(QKeySequence(sequence))
+                self.shortcut_status_label.setText(
+                    f"Não foi possível salvar os atalhos. As configurações anteriores foram mantidas: {exc}"
+                )
+                return False
+
+        if registry is None or not registry.available:
+            self.shortcut_status_label.setText(
+                "Atalhos salvos. Fora do Windows, eles respondem quando uma janela do Yomirai está ativa."
+            )
+        elif registry.errors:
+            failed_labels = [
+                label
+                for action_id, _field, label, _description in SHORTCUT_SETTINGS
+                if action_id in registry.errors
+            ]
+            self.shortcut_status_label.setText(
+                "Alguns atalhos não foram registrados globalmente: "
+                + ", ".join(failed_labels)
+                + ". Personalize as combinações; outro programa pode estar usando essas teclas."
+            )
+        else:
+            self.shortcut_status_label.setText(
+                "Todos os atalhos estão ativos globalmente no Windows."
+            )
+        self._sync_region_selection_shortcut_ui()
+        return True
+
+    def _sync_region_selection_shortcut_ui(self) -> None:
+        sequence = self.config.region_selection_shortcut
+        registered = (
+            self._global_hotkeys is not None
+            and self._global_hotkeys.available
+            and "select_region" in self._global_hotkeys.registered_actions
+        )
+        if self._global_hotkeys is None or not self._global_hotkeys.available:
+            detail = "Atalho disponível enquanto o Yomirai estiver ativo."
+        elif registered:
+            detail = "Atalho global, também funciona com o Yomirai minimizado."
+        else:
+            detail = "Atalho global indisponível; o botão continua funcionando."
+        if hasattr(self, "select_button"):
+            self.select_button.setText(f"Selecionar região  ·  {sequence}")
+            self.select_button.setToolTip(
+                f"Selecione a área do jogo que contém o diálogo. {detail}"
+            )
+        if self._popup is not None:
+            self._popup.select_region_button.setToolTip(
+                f"Selecionar a região do diálogo. Atalho: {sequence}. {detail}"
+            )
+
+    def _shortcut_values_from_editors(self) -> tuple[dict[str, str] | None, str]:
+        values: dict[str, str] = {}
+        seen: set[str] = set()
+        for action_id, _field, label, _description in SHORTCUT_SETTINGS:
+            sequence = self.shortcut_editors[action_id].keySequence()
+            text = sequence.toString(QKeySequence.SequenceFormat.PortableText)
+            if sequence.count() != 1 or windows_hotkey(text) is None:
+                return None, (
+                    f"Defina um atalho com Ctrl para {label}. "
+                    "Use uma única combinação, por exemplo Ctrl+Shift+F."
+                )
+            normalized = text.casefold()
+            if normalized in seen:
+                return None, f"O atalho {text} está repetido. Cada ação precisa de uma combinação própria."
+            seen.add(normalized)
+            values[action_id] = text
+        return values, ""
+
+    def _save_shortcut_settings(self) -> None:
+        values, error = self._shortcut_values_from_editors()
+        if values is None:
+            self.shortcut_status_label.setText(error)
+            return
+        bindings = {
+            action_id: (values[action_id], callback)
+            for action_id, (_old_sequence, callback) in self._active_shortcut_bindings.items()
+        }
+        self._shortcut_editing = False
+        if self._install_shortcut_bindings(bindings, strict=True, persist=True):
+            self.shortcut_status_label.setText("Atalhos personalizados salvos.")
+
+    def _restore_shortcut_defaults(self) -> None:
+        values = {
+            action_id: DEFAULT_SHORTCUTS[config_field]
+            for action_id, config_field, _label, _description in SHORTCUT_SETTINGS
+        }
+        for action_id, sequence in values.items():
+            self.shortcut_editors[action_id].setKeySequence(QKeySequence(sequence))
+        bindings = {
+            action_id: (values[action_id], callback)
+            for action_id, (_old_sequence, callback) in self._active_shortcut_bindings.items()
+        }
+        self._shortcut_editing = False
+        if self._install_shortcut_bindings(bindings, strict=True, persist=True):
+            self.shortcut_status_label.setText("Atalhos padrão restaurados.")
 
     def _state(self, box_id: str | None = None) -> dict[str, object]:
         return self.box_states.get(box_id, self._legacy_state) if box_id else self._legacy_state
@@ -1682,6 +2279,11 @@ class MainWindow(QMainWindow):
             self.api_key_status.setText(message)
 
     def _select_region(self, box_id: str | None = None) -> None:
+        if self._selector is not None and self._selector.isVisible():
+            return
+        self._selection_main_was_minimized = self.isMinimized()
+        self._selection_main_was_visible = self.isVisible() and not self._selection_main_was_minimized
+        self._selection_main_state_saved = True
         self._resume_capture_after_selection = self._timer.isActive()
         if self._timer.isActive():
             self._timer.stop()
@@ -1709,9 +2311,25 @@ class MainWindow(QMainWindow):
 
     def _on_region_selection_cancelled(self) -> None:
         self._selecting_box_id = None
-        self.show(); self.raise_()
+        self._restore_main_window_after_selection()
         self._restore_selection_windows()
         self.status_label.setText("Seleção cancelada.")
+
+    def _restore_main_window_after_selection(self) -> None:
+        if not getattr(self, "_selection_main_state_saved", False):
+            self.show()
+            self.raise_()
+            return
+        was_minimized = self._selection_main_was_minimized
+        was_visible = self._selection_main_was_visible
+        self._selection_main_state_saved = False
+        if was_minimized:
+            self.showMinimized()
+        elif was_visible:
+            self.show()
+            self.raise_()
+        else:
+            self.hide()
 
     def _restore_selection_windows(self) -> None:
         for box_id, was_visible in getattr(self, "_selection_overlay_visibility", {}).items():
@@ -1722,6 +2340,7 @@ class MainWindow(QMainWindow):
             self.overlay.show()
         if getattr(self, "_selection_popup_visible", False) and self._popup is not None:
             self._popup.show()
+            QTimer.singleShot(0, lambda: ensure_native_topmost(self._popup) if self._popup else None)
         if getattr(self, "_resume_capture_after_selection", False):
             self._resume_capture_after_selection = False
             self._timer.start()
@@ -1732,7 +2351,7 @@ class MainWindow(QMainWindow):
                 self._popup.refresh_capture_state(True)
 
     def _on_region_selected(self, rect: QRect) -> None:
-        self.show(); self.raise_()
+        self._restore_main_window_after_selection()
         self._restore_selection_windows()
         if rect.width() < 40 or rect.height() < 20:
             self._selecting_box_id = None
@@ -1863,7 +2482,7 @@ class MainWindow(QMainWindow):
                 overlay.set_text("", "")
             overlay.hide()
 
-    def _capture_tick(self) -> None:
+    def _capture_tick(self, *, force: bool = False) -> None:
         if self._job_running or self._ocr_running: return
         try:
             now = time.monotonic()
@@ -1871,12 +2490,16 @@ class MainWindow(QMainWindow):
                 state = self._state(box_id)
                 if box_id is None and not state["next_due"] and self._next_candidate_due:
                     state["next_due"] = self._next_candidate_due
-                if now < float(state["next_due"]): continue
+                if not force and now < float(state["next_due"]): continue
                 image = self._grab_region(region, box_id)
                 if not self._timer.isActive():
                     return
                 digest = hashlib.sha1(image.convert("L").resize((64, 32)).tobytes()).hexdigest()
-                if not state["candidate_text"] and digest == state["last_digest"]:
+                if (
+                    not force
+                    and not state["candidate_text"]
+                    and digest == state["last_digest"]
+                ):
                     state["next_due"] = now + self.config.stable_time_ms / 1000
                     continue
                 state["next_due"] = now + self.config.stable_time_ms / 1000
@@ -1894,14 +2517,34 @@ class MainWindow(QMainWindow):
         if not region: raise RuntimeError("Nenhuma região de captura configurada.")
         caption_overlays = set(self.box_overlays.values()) | {self.overlay}
         capture_generation = self._capture_generation
-        windows_to_hide = {
-            overlay
-            for overlay in caption_overlays
-            if overlay.isVisible() and not getattr(overlay, "capture_excluded", False)
-        }
         popup = getattr(self, "_popup", None)
-        if popup is not None and popup.isVisible() and not getattr(popup, "capture_excluded", False):
-            windows_to_hide.add(popup)
+        capture_windows = list(caption_overlays)
+        if popup is not None:
+            capture_windows.append(popup)
+        visible_windows = [window for window in capture_windows if window.isVisible()]
+        windows_to_hide = set()
+        temporary_exclusions = []
+        if self.config.include_captions_in_external_capture:
+            for window in visible_windows:
+                if getattr(window, "capture_excluded", False):
+                    continue
+                set_exclusion = getattr(window, "set_capture_excluded", None)
+                try:
+                    excluded_for_ocr = bool(set_exclusion(True)) if set_exclusion else False
+                except Exception:
+                    excluded_for_ocr = False
+                if set_exclusion:
+                    temporary_exclusions.append(window)
+                if excluded_for_ocr:
+                    continue
+                else:
+                    windows_to_hide.add(window)
+        else:
+            windows_to_hide = {
+                window
+                for window in visible_windows
+                if not getattr(window, "capture_excluded", False)
+            }
         for window in windows_to_hide:
             window.hide()
         if windows_to_hide:
@@ -1910,6 +2553,11 @@ class MainWindow(QMainWindow):
             screenshot = self.capture.grab(region)
             return Image.frombytes("RGB", screenshot.size, screenshot.rgb)
         finally:
+            for window in temporary_exclusions:
+                try:
+                    window.set_capture_excluded(False)
+                except Exception:
+                    pass
             for window in windows_to_hide:
                 if window in caption_overlays:
                     if capture_generation == self._capture_generation and not (
@@ -2135,6 +2783,26 @@ class MainWindow(QMainWindow):
         self.config.overlay_mode = mode; self.config.save()
         for overlay in set(self.box_overlays.values()) | {self.overlay}: overlay.set_mode(mode)
 
+    def _toggle_overlay_mode(self) -> None:
+        target_mode = "replace" if self.mode_combo.currentData() == "both" else "both"
+        self.mode_combo.setCurrentIndex(self.mode_combo.findData(target_mode))
+
+    def _reprocess_dialogue(self) -> None:
+        if not self._timer.isActive():
+            self.status_label.setText("Inicie a captura para reprocessar o diálogo atual.")
+            return
+        if self._job_running or self._ocr_running or self._translation_running:
+            self.status_label.setText("Aguarde o processamento atual antes de reprocessar.")
+            return
+        boxes = self._capture_boxes()
+        if not boxes:
+            self.status_label.setText("Selecione uma região antes de reprocessar o diálogo.")
+            return
+        for box_id, _region in boxes:
+            self._reset_state(box_id)
+        self.status_label.setText("Reprocessando o diálogo visível…")
+        self._capture_tick(force=True)
+
     def _toggle_overlay_visibility(self) -> None:
         overlays = list(set(self.box_overlays.values()) | {self.overlay})
         should_show = any(not overlay.isVisible() for overlay in overlays)
@@ -2144,6 +2812,10 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self._timer.stop()
+        if self._update_worker is not None:
+            self._update_worker.cancel()
+        if self._update_progress_dialog is not None:
+            self._update_progress_dialog.close()
         for box in self.box_configs:
             overlay = self.box_overlays.get(box.box_id)
             if overlay is None:
@@ -2170,6 +2842,13 @@ class MainWindow(QMainWindow):
         self._persist_boxes()
         for overlay in set(self.box_overlays.values()) | {self.overlay}: overlay.close()
         if self._popup: self._popup.close()
+        if self._global_hotkeys is not None:
+            self._global_hotkeys.close()
+        for shortcut in self._local_shortcuts.values():
+            shortcut.setEnabled(False)
+            shortcut.activated.disconnect()
+            shortcut.deleteLater()
+        self._local_shortcuts.clear()
         try: self.capture.close()
         except Exception: pass
         super().closeEvent(event)

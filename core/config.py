@@ -17,6 +17,14 @@ DEFAULT_CAPTION_BACKGROUND_OPACITY = 88
 MAX_RECT_COORDINATE = 65_536
 MAX_RECT_DIMENSION = 32_768
 MAX_RECT_AREA = 64_000_000
+DEFAULT_SHORTCUTS = {
+    "region_selection_shortcut": "Ctrl+Shift+R",
+    "capture_toggle_shortcut": "Ctrl+Shift+C",
+    "overlay_toggle_shortcut": "Ctrl+Shift+H",
+    "reprocess_dialogue_shortcut": "Ctrl+Shift+D",
+    "overlay_mode_toggle_shortcut": "Ctrl+Shift+M",
+    "popup_toggle_shortcut": "Ctrl+Shift+P",
+}
 
 
 def ensure_app_dir() -> Path:
@@ -122,9 +130,16 @@ class AppConfig:
     azure_translator_region: str = ""
     theme: str = "dark"
     popup_enabled: bool = False
+    include_captions_in_external_capture: bool = False
     poll_interval_ms: int = 250
     stable_time_ms: int = 400
     change_threshold: float = 0.75
+    region_selection_shortcut: str = DEFAULT_SHORTCUTS["region_selection_shortcut"]
+    capture_toggle_shortcut: str = DEFAULT_SHORTCUTS["capture_toggle_shortcut"]
+    overlay_toggle_shortcut: str = DEFAULT_SHORTCUTS["overlay_toggle_shortcut"]
+    reprocess_dialogue_shortcut: str = DEFAULT_SHORTCUTS["reprocess_dialogue_shortcut"]
+    overlay_mode_toggle_shortcut: str = DEFAULT_SHORTCUTS["overlay_mode_toggle_shortcut"]
+    popup_toggle_shortcut: str = DEFAULT_SHORTCUTS["popup_toggle_shortcut"]
 
     @classmethod
     def load(cls) -> "AppConfig":
@@ -138,7 +153,10 @@ class AppConfig:
             allowed = {
                 key: raw[key]
                 for key in asdict(cls()).keys()
-                if key in raw and key not in ("overlays", "popup_enabled", "theme")
+                if key in raw and key not in (
+                    "overlays", "popup_enabled", "theme",
+                    "include_captions_in_external_capture",
+                )
             }
             overlays: list[CaptionBoxConfig] = []
             seen_box_ids: set[str] = set()
@@ -163,6 +181,9 @@ class AppConfig:
                 ]
             allowed["overlays"] = overlays
             allowed["popup_enabled"] = raw.get("popup_enabled", False) is True
+            allowed["include_captions_in_external_capture"] = (
+                raw.get("include_captions_in_external_capture", False) is True
+            )
             allowed["theme"] = raw.get("theme") if raw.get("theme") in ("dark", "light") else "dark"
             if allowed.get("overlay_mode") not in ("both", "replace"):
                 allowed["overlay_mode"] = "both"
@@ -173,6 +194,11 @@ class AppConfig:
             allowed["region"] = CaptionBoxConfig._valid_rect(raw.get("region"))
             region = allowed.get("azure_translator_region", "")
             allowed["azure_translator_region"] = region.strip() if isinstance(region, str) else ""
+            for field_name, default in DEFAULT_SHORTCUTS.items():
+                shortcut = allowed.get(field_name, default)
+                if not isinstance(shortcut, str) or len(shortcut) > 64:
+                    shortcut = default
+                allowed[field_name] = shortcut.strip() or default
             if overlays and allowed.get("region") is None:
                 allowed["region"] = overlays[0].capture_region
             # Clamp the saved OCR interval to the supported range.

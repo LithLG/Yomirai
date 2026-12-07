@@ -1,75 +1,80 @@
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QByteArray, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+
+
+_ICON_ASSET_DIR = Path(__file__).resolve().parent / "assets" / "icons" / "lucide"
+_ICON_FILES = {
+    "lock": "lock-keyhole.svg",
+    "unlock": "lock-keyhole-open.svg",
+    "settings": "settings-2.svg",
+    "capture": "scan.svg",
+    "pointer": "mouse-pointer.svg",
+    "translate": "languages.svg",
+    "delete": "trash.svg",
+    "add": "plus.svg",
+    "popup": "picture-in-picture-2.svg",
+    "keyboard": "keyboard.svg",
+    "play": "play.svg",
+    "pause": "pause.svg",
+    "close": "x.svg",
+    "theme": "sun-moon.svg",
+    "refresh": "refresh-cw.svg",
+    "chevron-right": "chevron-right.svg",
+    "chevron-down": "chevron-down.svg",
+    "chevron-up": "chevron-up.svg",
+}
+_ICON_SIZE = QSize(24, 24)
+_ICON_RENDER_SCALE = 2
 
 
 def arrow_asset_paths() -> tuple[str, str]:
-    assets = Path(__file__).resolve().parent / "assets" / "icons"
+    """Return the Lucide SVG files used for combo and spin box arrows."""
     return (
-        (assets / "chevron-down.svg").as_posix(),
-        (assets / "chevron-up.svg").as_posix(),
+        (_ICON_ASSET_DIR / "select-chevron-down.svg").as_posix(),
+        (_ICON_ASSET_DIR / "select-chevron-up.svg").as_posix(),
     )
 
 
-def icon(name: str, color: str = "#dce7f7") -> QIcon:
-    """Draw compact, consistent vector-like icons without external assets."""
-    pixmap = QPixmap(QSize(24, 24))
+@lru_cache(maxsize=128)
+def _render_icon(filename: str, color: str) -> QIcon:
+    source_path = _ICON_ASSET_DIR / filename
+    try:
+        svg = source_path.read_text(encoding="utf-8")
+    except OSError:
+        return QIcon()
+
+    svg = svg.replace("currentColor", color).replace("#8b98a8", color)
+    renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
+    if not renderer.isValid():
+        return QIcon()
+
+    scale = _ICON_RENDER_SCALE
+    pixmap = QPixmap(_ICON_SIZE.width() * scale, _ICON_SIZE.height() * scale)
     pixmap.fill(Qt.GlobalColor.transparent)
+    pixmap.setDevicePixelRatio(scale)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(QPen(QColor(color), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    if name == "lock":
-        painter.drawRoundedRect(QRectF(5, 10, 14, 10), 2, 2)
-        painter.drawArc(QRectF(8, 3, 8, 12), 0, 180 * 16)
-    elif name == "unlock":
-        painter.drawRoundedRect(QRectF(5, 10, 14, 10), 2, 2)
-        painter.drawArc(QRectF(8, 3, 8, 12), 35 * 16, 145 * 16)
-    elif name == "settings":
-        for y, x in ((6, 9), (12, 15), (18, 7)):
-            painter.drawLine(3, y, 21, y)
-            painter.drawEllipse(QRectF(x - 2, y - 2, 4, 4))
-    elif name == "capture":
-        painter.drawLine(4, 9, 4, 4); painter.drawLine(4, 4, 9, 4)
-        painter.drawLine(15, 4, 20, 4); painter.drawLine(20, 4, 20, 9)
-        painter.drawLine(4, 15, 4, 20); painter.drawLine(4, 20, 9, 20)
-        painter.drawLine(15, 20, 20, 20); painter.drawLine(20, 20, 20, 15)
-    elif name == "pointer":
-        path = QPainterPath()
-        path.moveTo(5, 2); path.lineTo(5, 20); path.lineTo(9, 16)
-        path.lineTo(13, 22); path.lineTo(16, 20); path.lineTo(12, 14)
-        path.lineTo(20, 14); path.closeSubpath()
-        painter.setBrush(QColor(color))
-        painter.drawPath(path)
-    elif name == "translate":
-        painter.drawLine(4, 6, 13, 6); painter.drawLine(8.5, 4, 8.5, 8)
-        painter.drawLine(5, 9, 12, 3); painter.drawLine(5, 3, 12, 9)
-        painter.drawLine(14, 14, 21, 14); painter.drawLine(17.5, 10, 17.5, 18)
-        painter.drawLine(14, 18, 21, 10)
-    elif name == "delete":
-        painter.drawLine(4, 7, 20, 7); painter.drawLine(9, 4, 15, 4)
-        painter.drawRoundedRect(QRectF(6, 8, 12, 13), 1, 1)
-        painter.drawLine(10, 11, 10, 18); painter.drawLine(14, 11, 14, 18)
-    elif name == "add":
-        painter.drawLine(12, 4, 12, 20); painter.drawLine(4, 12, 20, 12)
-    elif name == "popup":
-        painter.drawRoundedRect(QRectF(3, 4, 18, 13), 2, 2)
-        painter.drawLine(8, 21, 16, 21); painter.drawLine(12, 17, 12, 21)
-    elif name == "play":
-        path = QPainterPath(); path.moveTo(7, 4); path.lineTo(20, 12); path.lineTo(7, 20); path.closeSubpath()
-        painter.setBrush(QColor(color)); painter.drawPath(path)
-    elif name == "pause":
-        painter.drawRoundedRect(QRectF(6, 4, 4, 16), 1, 1); painter.drawRoundedRect(QRectF(14, 4, 4, 16), 1, 1)
-    elif name == "close":
-        painter.drawLine(5, 5, 19, 19); painter.drawLine(19, 5, 5, 19)
-    elif name == "theme":
-        painter.drawEllipse(QRectF(4, 4, 16, 16)); painter.drawLine(12, 4, 12, 20)
-    elif name == "chevron-right":
-        painter.drawLine(9, 5, 16, 12); painter.drawLine(16, 12, 9, 19)
-    elif name == "chevron-down":
-        painter.drawLine(5, 9, 12, 16); painter.drawLine(12, 16, 19, 9)
+    renderer.render(
+        painter,
+        QRectF(0, 0, _ICON_SIZE.width(), _ICON_SIZE.height()),
+    )
     painter.end()
     return QIcon(pixmap)
+
+
+def icon(name: str, color: str = "#dce7f7") -> QIcon:
+    """Load a cached, theme-colored Lucide SVG icon."""
+    filename = _ICON_FILES.get(name)
+    if filename is None:
+        return QIcon()
+
+    requested_color = QColor(color)
+    if not requested_color.isValid():
+        requested_color = QColor("#dce7f7")
+    return _render_icon(filename, requested_color.name())

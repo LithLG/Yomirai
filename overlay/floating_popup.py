@@ -13,7 +13,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from capture.window_exclusion import exclude_window_from_capture
+from capture.window_exclusion import set_window_capture_excluded
+from capture.window_z_order import ensure_native_topmost
 from ui_icons import arrow_asset_paths, icon
 
 
@@ -22,16 +23,21 @@ class FloatingPopup(QWidget):
 
     show_main = Signal()
     toggle_capture = Signal()
+    select_region = Signal()
     source_language_changed = Signal(str)
     closed = Signal()
 
     COLLAPSED_SIZE = (62, 54)
-    EXPANDED_SIZE = (328, 226)
+    EXPANDED_SIZE = (328, 268)
     COLLAPSED_OPACITY = 0.62
     COLLAPSE_DELAY_MS = 1000
 
     def __init__(
-        self, theme: str = "dark", capture_active: bool = False, source_language: str = "JA"
+        self,
+        theme: str = "dark",
+        capture_active: bool = False,
+        source_language: str = "JA",
+        exclude_from_capture: bool = True,
     ) -> None:
         super().__init__(None)
         self.theme = theme if theme in ("dark", "light") else "dark"
@@ -113,6 +119,16 @@ class FloatingPopup(QWidget):
         self.capture_button.clicked.connect(self.toggle_capture.emit)
         body_layout.addWidget(self.capture_button)
 
+        self.select_region_button = QPushButton("Selecionar área de diálogo", self.body)
+        self.select_region_button.setObjectName("popupAction")
+        self.select_region_button.setAccessibleName("Selecionar área de diálogo")
+        self.select_region_button.setToolTip(
+            "Selecionar a região do diálogo. Atalho global: Ctrl+Shift+R"
+        )
+        self.select_region_button.setIcon(icon("pointer", "#718cff"))
+        self.select_region_button.clicked.connect(self.select_region.emit)
+        body_layout.addWidget(self.select_region_button)
+
         language_row = QHBoxLayout()
         language_row.setSpacing(8)
         self.language_label = QLabel("Idioma do texto", self.body)
@@ -148,8 +164,20 @@ class FloatingPopup(QWidget):
             target.setMouseTracking(True)
 
         self.set_theme(self.theme)
-        self.capture_excluded = exclude_window_from_capture(int(self.winId()))
+        self.capture_excluded = False
+        self.set_capture_excluded(exclude_from_capture)
         self._apply_expanded(False, animate=False)
+
+    def set_capture_excluded(self, excluded: bool) -> bool:
+        """Toggle whether external desktop recorders can include the popup."""
+        excluded = bool(excluded)
+        was_excluded = self.capture_excluded
+        applied = set_window_capture_excluded(int(self.winId()), excluded)
+        if applied:
+            self.capture_excluded = excluded
+        elif excluded:
+            self.capture_excluded = False
+        return self.capture_excluded == excluded and (applied or was_excluded == excluded)
 
     @property
     def isExpanded(self) -> bool:  # noqa: N802
@@ -214,6 +242,7 @@ class FloatingPopup(QWidget):
             self._collapsed_geometry = self._default_collapsed_geometry()
         if not self.isExpanded:
             self.setGeometry(self._clamp_geometry(self._collapsed_geometry))
+        QTimer.singleShot(0, lambda: ensure_native_topmost(self))
 
     def set_theme(self, theme: str) -> None:
         self.theme = theme if theme in ("dark", "light") else "dark"
@@ -261,7 +290,8 @@ class FloatingPopup(QWidget):
             "QComboBox#popupLanguage::drop-down { border:0;width:22px; }"
             f'QComboBox#popupLanguage::down-arrow {{ image:url("{arrow_down}");width:9px;height:7px; }}'
         )
-        for item in (self.main_button, self.capture_button):
+        self.select_region_button.setIcon(icon("pointer", self._colors["accent"]))
+        for item in (self.main_button, self.capture_button, self.select_region_button):
             item.setIconSize(QSize(18, 18))
         self.refresh_capture_state()
 

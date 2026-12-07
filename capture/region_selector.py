@@ -4,6 +4,8 @@ from PySide6.QtCore import QRect, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QRubberBand, QWidget
 
+from capture.window_z_order import ensure_native_topmost
+
 
 class RegionSelector(QWidget):
     region_selected = Signal(QRect)
@@ -25,11 +27,18 @@ class RegionSelector(QWidget):
         for screen in screens:
             geometry = geometry.united(screen.geometry())
         self.setGeometry(geometry)
+        self._ensure_topmost_on_show = True
 
         self._origin = None
         self._finished = False
         self._rubber_band = QRubberBand(QRubberBand.Shape.Rectangle, self)
         self._rubber_band.setStyleSheet("border: 2px solid #46a1ff; background: rgba(70,161,255,35);")
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if self._ensure_topmost_on_show:
+            self._ensure_topmost_on_show = False
+            ensure_native_topmost(self)
 
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)

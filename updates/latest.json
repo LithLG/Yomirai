@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "version": "0.1.0-beta",
+  "tag": "v0.1.0-beta",
+  "installer_url": "https://github.com/LithLG/Yomirai/releases/download/v0.1.0-beta/Yomirai-Setup-windows-x64.exe",
+  "size": 244148724,
+  "sha256": "d820ee011a7d4aadeceebc3ac3b5342b07b90f33bb200f59d73563d88e534b63"
+}

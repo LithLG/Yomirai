@@ -387,3 +387,58 @@ def test_caption_boxes_round_trip_and_invalid_boxes_are_skipped(tmp_path: Path, 
     assert invalid_colors is not None
     assert invalid_colors.background_color == ""
     assert invalid_colors.font_color == ""
+
+
+def test_shortcut_preferences_default_validate_and_persist(
+    tmp_path: Path, monkeypatch
+) -> None:
+    current = tmp_path / "yomirai"
+    current.mkdir()
+    monkeypatch.setattr(config, "APP_DIR", current)
+    monkeypatch.setattr(config, "LEGACY_APP_DIR", tmp_path / "legacy")
+    (current / "config.json").write_text(
+        json.dumps({
+            "region_selection_shortcut": "Ctrl+Alt+F",
+            "capture_toggle_shortcut": 12,
+            "overlay_toggle_shortcut": "   ",
+            "reprocess_dialogue_shortcut": "Ctrl+Shift+D",
+            "overlay_mode_toggle_shortcut": "x" * 65,
+            "popup_toggle_shortcut": "Ctrl+Shift+P",
+        }),
+        encoding="utf-8",
+    )
+
+    loaded = AppConfig.load()
+
+    assert loaded.region_selection_shortcut == "Ctrl+Alt+F"
+    assert loaded.capture_toggle_shortcut == config.DEFAULT_SHORTCUTS["capture_toggle_shortcut"]
+    assert loaded.overlay_toggle_shortcut == config.DEFAULT_SHORTCUTS["overlay_toggle_shortcut"]
+    assert loaded.reprocess_dialogue_shortcut == "Ctrl+Shift+D"
+    assert loaded.overlay_mode_toggle_shortcut == config.DEFAULT_SHORTCUTS[
+        "overlay_mode_toggle_shortcut"
+    ]
+    assert loaded.popup_toggle_shortcut == "Ctrl+Shift+P"
+
+    loaded.save()
+    saved = json.loads((current / "config.json").read_text(encoding="utf-8"))
+    assert saved["region_selection_shortcut"] == "Ctrl+Alt+F"
+    assert saved["reprocess_dialogue_shortcut"] == "Ctrl+Shift+D"
+
+
+def test_external_caption_capture_preference_defaults_off_and_round_trips(
+    tmp_path: Path, monkeypatch
+) -> None:
+    current = tmp_path / "yomirai"
+    current.mkdir()
+    monkeypatch.setattr(config, "APP_DIR", current)
+    monkeypatch.setattr(config, "LEGACY_APP_DIR", tmp_path / "legacy")
+
+    assert AppConfig.load().include_captions_in_external_capture is False
+    settings = AppConfig(include_captions_in_external_capture=True)
+    settings.save()
+    assert AppConfig.load().include_captions_in_external_capture is True
+
+    (current / "config.json").write_text(
+        '{"include_captions_in_external_capture":"true"}', encoding="utf-8"
+    )
+    assert AppConfig.load().include_captions_in_external_capture is False

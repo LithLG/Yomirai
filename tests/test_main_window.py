@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 from PySide6.QtCore import QPoint, QPointF, QThreadPool, Qt
-from PySide6.QtGui import QShortcut, QWheelEvent
-from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton
+from PySide6.QtGui import QKeySequence, QShortcut, QWheelEvent
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
 
 from app import main_window as main_window_module
 from core.config import AppConfig
@@ -116,6 +116,34 @@ def test_window_and_overlay_use_yomirai_titles(window) -> None:
     assert window.overlay.windowTitle() == "Yomirai Overlay"
 
 
+def test_update_button_is_adjacent_to_theme_control(window) -> None:
+    topbar = window.theme_button.parentWidget().layout().itemAt(0).layout()
+    topbar_widgets = [
+        topbar.itemAt(index).widget()
+        for index in range(topbar.count())
+        if topbar.itemAt(index).widget() is not None
+    ]
+
+    assert window.update_button.text() == "Verificar atualização"
+    assert window.update_button.accessibleName() == "Verificar atualizações do Yomirai"
+    assert topbar_widgets.index(window.update_button) == topbar_widgets.index(window.theme_button) + 1
+
+
+def test_update_check_dispatches_a_worker_without_blocking_the_window(window) -> None:
+    dispatched = []
+    window.thread_pool = SimpleNamespace(start=dispatched.append)
+
+    window._check_for_updates()
+
+    assert len(dispatched) == 1
+    assert isinstance(dispatched[0], main_window_module.UpdateWorker)
+    assert window._update_operation == "check"
+    assert not window.update_button.isEnabled()
+    assert window.update_button.text() == "Verificando…"
+
+    window._reset_update_controls()
+
+
 def test_automatic_capture_failure_pauses_and_clears_overlay(window) -> None:
     window.region = {"left": 0, "top": 0, "width": 100, "height": 50}
     window.overlay.set_text("こんにちは", "Olá")
@@ -181,6 +209,146 @@ def test_capture_exclusion_keeps_overlay_visible_during_grab(window) -> None:
     window._grab_region()
 
     assert observed_visibility == [True]
+
+
+def test_external_recording_option_keeps_caption_visible_and_excludes_it_from_ocr(
+    window, monkeypatch
+) -> None:
+    from PySide6.QtCore import QRect
+
+    window._on_region_selected(QRect(10, 20, 200, 80))
+    box = window.box_configs[0]
+    overlay = window.box_overlays[box.box_id]
+    exclusion_calls = []
+
+    def fake_set_capture_excluded(excluded: bool) -> bool:
+        exclusion_calls.append(excluded)
+        overlay.capture_excluded = excluded
+        return True
+
+    monkeypatch.setattr(
+        overlay,
+        "set_capture_excluded",
+        fake_set_capture_excluded,
+    )
+
+    window.external_capture_checkbox.setChecked(True)
+
+    assert window.config.include_captions_in_external_capture is True
+    assert overlay.capture_excluded is False
+    assert window.external_capture_checkbox.text() == (
+        "Incluir legendas do Yomirai em capturas de tela"
+    )
+    assert window.external_capture_help.text() == (
+        "Com a opção ativa, cliques ao mover ou ajustar as legendas podem chegar ao jogo e avançar diálogos."
+    )
+    assert "OBS e NVIDIA" in window.external_capture_checkbox.toolTip()
+
+    overlay.show()
+    observed_visibility = []
+
+    class Capture:
+        def grab(self, _region):
+            observed_visibility.append(overlay.isVisible())
+            assert overlay.capture_excluded is True
+            return SimpleNamespace(size=(1, 1), rgb=bytes([1, 2, 3]))
+
+    window.capture = Capture()
+    window._grab_region(box.capture_region, box.box_id)
+
+    assert observed_visibility == [True]
+    assert overlay.isVisible()
+    assert overlay.capture_excluded is False
+    assert exclusion_calls == [False, True, False]
+
+
+def test_external_capture_falls_back_to_temporary_hide_if_affinity_fails(
+    window, monkeypatch
+) -> None:
+    from PySide6.QtCore import QRect
+
+    window._on_region_selected(QRect(10, 20, 200, 80))
+    overlay = window.box_overlays[window.box_configs[0].box_id]
+    affinity_calls = []
+
+    def fail_capture_affinity(excluded: bool) -> bool:
+        affinity_calls.append(excluded)
+        return False
+
+    monkeypatch.setattr(overlay, "set_capture_excluded", fail_capture_affinity)
+    overlay.capture_excluded = False
+
+    window.external_capture_checkbox.setChecked(True)
+    overlay.show()
+    observed_visibility = []
+
+    class Capture:
+        def grab(self, _region):
+            observed_visibility.append(overlay.isVisible())
+            return SimpleNamespace(size=(1, 1), rgb=bytes([1, 2, 3]))
+
+    window.capture = Capture()
+    window._grab_region(window.box_configs[0].capture_region)
+
+    assert observed_visibility == [False]
+    assert overlay.isVisible()
+    assert affinity_calls == [False, True, False]
+
+
+def test_external_recording_mode_clears_affinity_on_caption_and_lock_handle(
+    window, monkeypatch
+) -> None:
+    from overlay import translation_overlay as overlay_module
+
+    calls = []
+    monkeypatch.setattr(
+        overlay_module,
+        "set_window_capture_excluded",
+        lambda hwnd, excluded: calls.append((hwnd, excluded)) or True,
+    )
+
+    assert window.overlay.set_capture_excluded(False)
+
+    assert calls == [
+        (int(window.overlay.winId()), False),
+        (int(window.overlay.lock_handle.winId()), False),
+    ]
+    assert window.overlay.capture_excluded is False
+    assert window.overlay.lock_handle.capture_excluded is False
+
+
+def test_external_recording_setting_also_updates_open_popup(window, monkeypatch) -> None:
+    window._open_popup()
+    popup = window._popup
+    assert popup is not None
+    monkeypatch.setattr(
+        popup,
+        "set_capture_excluded",
+        lambda excluded: setattr(popup, "capture_excluded", excluded) is None,
+    )
+
+    window.external_capture_checkbox.setChecked(True)
+
+    assert popup.capture_excluded is False
+    assert window.config.include_captions_in_external_capture is True
+
+
+def test_external_recording_mode_can_clear_popup_capture_affinity(monkeypatch, qt_app) -> None:
+    from overlay import floating_popup as popup_module
+
+    popup = popup_module.FloatingPopup()
+    calls = []
+    monkeypatch.setattr(
+        popup_module,
+        "set_window_capture_excluded",
+        lambda hwnd, excluded: calls.append((hwnd, excluded)) or True,
+    )
+    try:
+        assert popup.set_capture_excluded(False)
+        assert calls == [(int(popup.winId()), False)]
+        assert popup.capture_excluded is False
+    finally:
+        popup.close()
 
 
 def test_capture_hides_popup_if_windows_capture_exclusion_is_unavailable(window) -> None:
@@ -1330,6 +1498,164 @@ def test_popup_drag_position_survives_collapse_and_stays_on_screen(qt_app) -> No
         assert popup.geometry().top() >= screen.top()
     finally:
         popup.close()
+
+
+def test_popup_button_requests_dialogue_region_selection(qt_app) -> None:
+    from overlay.floating_popup import FloatingPopup
+
+    popup = FloatingPopup()
+    requested = []
+    popup.select_region.connect(lambda: requested.append(True))
+    try:
+        assert popup.select_region_button.accessibleName() == "Selecionar área de diálogo"
+        assert "Ctrl+Shift+R" in popup.select_region_button.toolTip()
+        popup.select_region_button.click()
+        assert requested == [True]
+    finally:
+        popup.close()
+
+
+def test_region_selection_keeps_main_window_minimized(window, monkeypatch) -> None:
+    from PySide6.QtCore import QObject, QRect, Signal
+
+    class FakeSelector(QObject):
+        region_selected = Signal(QRect)
+        cancelled = Signal()
+
+        def show(self):
+            pass
+
+    monkeypatch.setattr(main_window_module, "RegionSelector", FakeSelector)
+    monkeypatch.setattr(window, "isMinimized", lambda: True)
+    monkeypatch.setattr(window, "isVisible", lambda: True)
+    restored = []
+    monkeypatch.setattr(window, "showMinimized", lambda: restored.append(True))
+
+    window._select_region()
+    window._selector.cancelled.emit()
+
+    assert restored == [True]
+    assert not window._selection_main_state_saved
+
+
+def test_popup_button_starts_region_selection_and_hides_windows(window, monkeypatch) -> None:
+    from PySide6.QtCore import QObject, QRect, Signal
+
+    class FakeSelector(QObject):
+        region_selected = Signal(QRect)
+        cancelled = Signal()
+
+        def show(self):
+            pass
+
+    monkeypatch.setattr(main_window_module, "RegionSelector", FakeSelector)
+    window.show()
+    window._open_popup()
+    popup = window._popup
+    assert popup is not None
+
+    popup.select_region_button.click()
+
+    assert window.isHidden()
+    assert not popup.isVisible()
+    assert isinstance(window._selector, FakeSelector)
+    window._selector.cancelled.emit()
+
+
+def test_shortcut_workspace_shows_actions_in_priority_order(window) -> None:
+    expected = [
+        "select_region",
+        "toggle_capture",
+        "toggle_overlays",
+        "reprocess_dialogue",
+        "toggle_overlay_mode",
+        "toggle_popup",
+    ]
+
+    assert list(window.shortcut_editors) == expected
+    assert window.shortcut_card.isVisibleTo(window.main_scroll.widget())
+    assert window.nav_shortcuts_button.accessibleName().strip() == "Atalhos"
+    assert window.shortcut_reset_button.text() == "Restaurar padrões"
+    assert window.shortcut_save_button.text() == "Salvar atalhos"
+    assert any(
+        label.text()
+        == "Personalize os comandos do Yomirai.\nUse Ctrl/Shift/Alt, e uma tecla final."
+        for label in window.findChildren(QLabel)
+    )
+    assert [setting[3] for setting in main_window_module.SHORTCUT_SETTINGS] == [
+        "Abre a ferramenta para selecionar a área da tela onde os diálogos serão reconhecidos.",
+        "Inicia ou pausa a leitura automática das regiões configuradas.",
+        "Exibe ou oculta todas as caixas de legenda sem interromper a captura.",
+        "Realiza uma nova leitura da região configurada e solicita uma nova tradução.",
+        "Alterna entre a exibição do texto original com tradução ou somente a tradução.",
+        "Exibe ou oculta o painel flutuante de controles do Yomirai.",
+    ]
+
+
+def test_shortcut_workspace_saves_custom_bindings_and_restores_defaults(window) -> None:
+    window.shortcut_editors["select_region"].setKeySequence(QKeySequence("Ctrl+Alt+F"))
+    window.shortcut_editors["reprocess_dialogue"].setKeySequence(
+        QKeySequence("Ctrl+Alt+D")
+    )
+
+    window._save_shortcut_settings()
+
+    assert window.config.region_selection_shortcut == "Ctrl+Alt+F"
+    assert window.config.reprocess_dialogue_shortcut == "Ctrl+Alt+D"
+    assert "personalizados salvos" in window.shortcut_status_label.text().lower()
+
+    window.shortcut_reset_button.click()
+
+    assert window.config.region_selection_shortcut == "Ctrl+Shift+R"
+    assert window.config.capture_toggle_shortcut == "Ctrl+Shift+C"
+    assert window.config.overlay_toggle_shortcut == "Ctrl+Shift+H"
+    assert window.config.reprocess_dialogue_shortcut == "Ctrl+Shift+D"
+    assert window.config.overlay_mode_toggle_shortcut == "Ctrl+Shift+M"
+    assert window.config.popup_toggle_shortcut == "Ctrl+Shift+P"
+    assert "padrão restaurados" in window.shortcut_status_label.text().lower()
+
+
+def test_shortcut_workspace_rejects_duplicate_combinations(window) -> None:
+    window.shortcut_editors["toggle_capture"].setKeySequence(
+        window.shortcut_editors["select_region"].keySequence()
+    )
+
+    values, error = window._shortcut_values_from_editors()
+
+    assert values is None
+    assert "repetido" in error.lower()
+
+
+def test_reprocess_dialogue_requires_active_capture_and_forces_next_read(
+    window, monkeypatch
+) -> None:
+    from PySide6.QtCore import QRect
+
+    window._on_region_selected(QRect(10, 20, 240, 80))
+    window._reprocess_dialogue()
+    assert "inicie a captura" in window.status_label.text().lower()
+
+    window._timer.start()
+    forced = []
+    monkeypatch.setattr(
+        window, "_capture_tick", lambda *, force=False: forced.append(force)
+    )
+    window._reprocess_dialogue()
+
+    assert forced == [True]
+    assert window._state(window.box_configs[0].box_id)["last_text"] == ""
+
+
+def test_shortcut_overlay_mode_cycles_between_both_and_replace(window) -> None:
+    assert window.mode_combo.currentData() == "both"
+
+    window._toggle_overlay_mode()
+    assert window.mode_combo.currentData() == "replace"
+    assert window.config.overlay_mode == "replace"
+
+    window._toggle_overlay_mode()
+    assert window.mode_combo.currentData() == "both"
+    assert window.config.overlay_mode == "both"
 
 
 def test_minimizing_main_window_opens_popup_until_user_closes_it(window, monkeypatch, qt_app) -> None:

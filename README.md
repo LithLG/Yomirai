@@ -10,14 +10,14 @@
 
 <p align="center"><strong>Traduza visual novels enquanto joga.</strong><br>Every story deserves to be understood.</p>
 
-<p align="center">Windows 10/11 x64 · Beta 0.1.0 · Licença MIT</p>
+<p align="center">Windows 10/11 x64 · Beta 0.2.0 · Licença MIT</p>
 
 <p align="center">
-  <a href="https://github.com/LithLG/Yomirai/releases/download/v0.1.0-beta/Yomirai-portable-windows-x64.zip"><strong>Baixar ZIP portátil</strong></a>
+  <a href="https://github.com/LithLG/Yomirai/releases/download/v0.2.0-beta/Yomirai-portable-windows-x64.zip"><strong>Baixar ZIP portátil</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/LithLG/Yomirai/releases/download/v0.1.0-beta/Yomirai-Setup-windows-x64.exe"><strong>Baixar instalador</strong></a>
+  <a href="https://github.com/LithLG/Yomirai/releases/download/v0.2.0-beta/Yomirai-Setup-windows-x64.exe"><strong>Baixar instalador</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/LithLG/Yomirai/releases/tag/v0.1.0-beta">Ver release</a>
+  <a href="https://github.com/LithLG/Yomirai/releases/tag/v0.2.0-beta">Ver release</a>
 </p>
 
 ---
@@ -34,23 +34,29 @@ Yomirai captura o texto visível de uma visual novel, reconhece as falas e mostr
 - DeepL e Azure Translator como alternativas opcionais em nuvem.
 - Caixas de legenda independentes, com posição, fonte, cores e opacidade ajustáveis.
 - Popup compacto para controlar a captura com a janela principal minimizada.
+- Atalhos globais configuráveis para as ações principais.
+- Verificação manual e instalação de atualizações pelo aplicativo.
 - Temas claro e escuro na interface principal.
 
 ## Baixar e começar
 
-Escolha um dos pacotes na [release beta 0.1.0](https://github.com/LithLG/Yomirai/releases/tag/v0.1.0-beta):
+Escolha um dos pacotes na [release beta 0.2.0](https://github.com/LithLG/Yomirai/releases/tag/v0.2.0-beta):
 
 | Pacote | Tamanho | Como usar |
 |---|---:|---|
-| [ZIP portátil](https://github.com/LithLG/Yomirai/releases/download/v0.1.0-beta/Yomirai-portable-windows-x64.zip) | 353,3 MiB | Extraia a pasta `Yomirai` e execute `Yomirai.exe`. |
-| [Instalador](https://github.com/LithLG/Yomirai/releases/download/v0.1.0-beta/Yomirai-Setup-windows-x64.exe) | 232,8 MiB | Execute o arquivo e siga as etapas do instalador. |
+| [ZIP portátil](https://github.com/LithLG/Yomirai/releases/download/v0.2.0-beta/Yomirai-portable-windows-x64.zip) | 353,4 MiB | Extraia a pasta `Yomirai` e execute `Yomirai.exe`. |
+| [Instalador](https://github.com/LithLG/Yomirai/releases/download/v0.2.0-beta/Yomirai-Setup-windows-x64.exe) | 232,9 MiB | Execute o arquivo e siga as etapas do instalador. |
 
 O instalador não tem assinatura digital; o Windows pode exibir um aviso do SmartScreen.
+
+O botão **Verificar atualização** consulta o manifesto público do projeto e permite baixar a nova versão pelo próprio aplicativo. A instalação pede confirmação e usa o instalador oficial do Yomirai.
 
 1. Abra o Yomirai e escolha **Japonês** ou **Inglês** em *Idioma do texto*.
 2. Com Argos selecionado, clique em **Preparar modelos**. O primeiro preparo baixa os modelos necessários; depois, a tradução Argos funciona localmente.
 3. Clique em **Selecionar região**, marque a área do diálogo no jogo e inicie a captura.
 4. Para testar a tradução, avance uma fala e veja o resultado na caixa de legenda.
+
+Para incluir as legendas do Yomirai em capturas de tela, ative **Incluir legendas do Yomirai em capturas de tela** em *Preferências de captura*. Com a opção ativa, cliques ao mover ou ajustar as legendas podem chegar ao jogo e avançar diálogos. Durante o OCR, o Yomirai exclui temporariamente essas janelas apenas da imagem lida e mantém as janelas visíveis na tela.
 
 O primeiro uso pode exigir internet para baixar os modelos de tradução do Argos e o modelo japonês do RapidOCR.
 

@@ -69,6 +69,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 Copy-Item -LiteralPath (Join-Path $repoRoot "licenses\LGPL-3.0.txt") -Destination (Join-Path $licenseDirectory "Qt-LGPL-3.0.txt") -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "licenses\Inno-Setup-License.txt") -Destination (Join-Path $licenseDirectory "Inno-Setup-License.txt") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "licenses\Lucide-ISC.txt") -Destination (Join-Path $licenseDirectory "Lucide-ISC.txt") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "licenses\Feather-MIT.txt") -Destination (Join-Path $licenseDirectory "Feather-MIT.txt") -Force
 
 Compress-Archive -LiteralPath $bundlePath -DestinationPath $zipPath -CompressionLevel Optimal -Force
 

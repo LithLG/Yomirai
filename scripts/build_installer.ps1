@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$CompilerPath = "",
-    [string]$AppVersion = "0.1.0"
+    [string]$AppVersion = "0.2.0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -10,7 +10,7 @@ if ($env:OS -ne "Windows_NT") {
     throw "O instalador deve ser criado no Windows."
 }
 if ($AppVersion -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {
-    throw "Use uma versão numérica no formato major.minor.patch, por exemplo 0.1.0."
+    throw "Use uma versão numérica no formato major.minor.patch, por exemplo 0.2.0."
 }
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path

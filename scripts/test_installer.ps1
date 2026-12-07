@@ -79,6 +79,8 @@ try {
         (Join-Path $installRoot "THIRD_PARTY_NOTICES.md"),
         (Join-Path $installRoot "THIRD_PARTY_LICENSES\Qt-LGPL-3.0.txt"),
         (Join-Path $installRoot "THIRD_PARTY_LICENSES\Inno-Setup-License.txt"),
+        (Join-Path $installRoot "THIRD_PARTY_LICENSES\Lucide-ISC.txt"),
+        (Join-Path $installRoot "THIRD_PARTY_LICENSES\Feather-MIT.txt"),
         $uninstaller
     )) {
         if (-not (Test-Path -LiteralPath $requiredFile -PathType Leaf)) {

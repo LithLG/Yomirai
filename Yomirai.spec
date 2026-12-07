@@ -30,13 +30,15 @@ def is_runtime_module(module_name: str) -> bool:
 
 
 datas = [
-    (str(ROOT / "assets" / "icons" / "chevron-down.svg"), "assets/icons"),
-    (str(ROOT / "assets" / "icons" / "chevron-up.svg"), "assets/icons"),
     (str(ROOT / "Yomirai_Identity" / "Yomirai.ico"), "Yomirai_Identity"),
     (str(ROOT / "Yomirai_Identity" / "Yomirai_Icon_512.png"), "Yomirai_Identity"),
     (str(ROOT / "Yomirai_Identity" / "Yomirai_Logo_Black.png"), "Yomirai_Identity"),
     (str(ROOT / "Yomirai_Identity" / "Yomirai_Logo_White.png"), "Yomirai_Identity"),
 ]
+datas.extend(
+    (str(icon_path), "assets/icons/lucide")
+    for icon_path in sorted((ROOT / "assets" / "icons" / "lucide").glob("*.svg"))
+)
 binaries = []
 hiddenimports = []
 

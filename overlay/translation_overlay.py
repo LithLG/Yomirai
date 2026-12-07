@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from capture.window_exclusion import exclude_window_from_capture
+from capture.window_exclusion import exclude_window_from_capture, set_window_capture_excluded
 from core.config import (
     DEFAULT_CAPTION_BACKGROUND_OPACITY,
     DEFAULT_CAPTION_FONT_FAMILY,
@@ -48,6 +48,7 @@ class TranslationOverlay(QWidget):
         background_color: str = "",
         font_color: str = "",
         theme: str = "dark",
+        exclude_from_capture: bool = True,
     ) -> None:
         super().__init__(None)
         self.box_id = box_id
@@ -205,7 +206,8 @@ class TranslationOverlay(QWidget):
         layout.addWidget(self.text_label, 1)
         self._apply_lock_state(initial=True)
         self.set_theme(self.theme)
-        self.capture_excluded = exclude_window_from_capture(int(self.winId()))
+        self.capture_excluded = False
+        self.set_capture_excluded(exclude_from_capture)
 
     @staticmethod
     def _button(icon_name: str, tooltip: str) -> QPushButton:
@@ -227,6 +229,26 @@ class TranslationOverlay(QWidget):
         else:
             self.text_label.setText(translated)
         self.update()
+
+    def set_capture_excluded(self, excluded: bool) -> bool:
+        """Set native display affinity so OCR and external capture can differ."""
+        excluded = bool(excluded)
+        windows = (self, self.lock_handle)
+        applied_all = True
+        for window in windows:
+            was_excluded = bool(getattr(window, "capture_excluded", False))
+            applied = set_window_capture_excluded(int(window.winId()), excluded)
+            if applied:
+                window.capture_excluded = excluded
+            elif excluded:
+                # If exclusion cannot be enabled, MainWindow hides the caption during OCR.
+                window.capture_excluded = False
+            if window.capture_excluded != excluded:
+                applied_all = False
+            elif not applied and was_excluded != excluded:
+                applied_all = False
+        self.capture_excluded = bool(getattr(self, "capture_excluded", False))
+        return applied_all
 
     def set_display_name(self, display_name: str) -> None:
         name = display_name.strip() or "Legenda"
