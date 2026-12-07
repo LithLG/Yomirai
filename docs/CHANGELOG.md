@@ -5,6 +5,7 @@
 ### Produto e distribuição
 
 - Primeira versão beta pública do Yomirai para Windows x64, com captura visual, RapidOCR, Argos local e opções DeepL/Azure.
+- Publicada como prerelease `v0.1.0-beta`: [página da release](https://github.com/LithLG/Yomirai/releases/tag/v0.1.0-beta). O GitHub confirmou o upload do ZIP e do instalador; seus metadados de SHA-256 correspondem aos hashes listados abaixo.
 - ZIP portátil: `Yomirai-portable-windows-x64.zip`, 353,3 MiB. SHA-256: `635DD3B197D76D06BE3734B41959F94BDFCC12751046289D5F10B959D356F3D4`.
 - Instalador Inno Setup: `Yomirai-Setup-windows-x64.exe`, 232,8 MiB. SHA-256: `D820EE011A7D4AADECEEBC3AC3B5342B07B90F33BB200F59D73563D88E534B63`. O instalador não tem assinatura digital.
 - Instalação por usuário em `%LOCALAPPDATA%\Programs\Yomirai`; atualizações são manuais, executando uma versão mais nova do instalador sobre a existente.
