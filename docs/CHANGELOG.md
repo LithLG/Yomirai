@@ -1,10 +1,19 @@
 # Changelog
 
+## Preparação da beta 0.2.1 — 2026-12-07
+
+- Atualizado o runtime Argos para 1.11.1, que usa MiniSBD quando Stanza não está instalada. Isso remove do pacote a dependência vulnerável Stanza 1.10.1 e PyTorch; a interface e os recursos do Yomirai não mudaram. Consulte o alerta [PYSEC-2026-3075](https://osv.dev/vulnerability/PYSEC-2026-3075) e o [commit oficial do Argos](https://github.com/argosopentech/argos-translate/commit/17ed1a9b055c5ba1b51d76b683bbb0c64e2a4a88).
+- ZIP candidato: 227.023.863 bytes (216,5 MiB), SHA-256 `7341EBAAC89718BDA84100F2529B1F5C3BDF409BD703D549637C7BF9545FD28B`. Teste de conteúdo, extração e inicialização de 20 segundos aprovado.
+- Instalador candidato: 146.121.564 bytes (139,4 MiB), SHA-256 `B465379FEC4D87686E77A34F7E29105B195AB1AE2CFDC87042E9B45A8B51DFA1`; Inno Setup 6.7.3, `AppVersion 0.2.1`, sem assinatura.
+- Suíte: 220 testes passaram localmente e no CI Windows. O teste de instalação isolada foi interrompido pelo guard por existir uma instalação Yomirai registrada; ela não foi modificada.
+- Os assets ainda precisam ser enviados à release e `updates/latest.json` precisa ser atualizado depois da confirmação do upload.
+
 ## 2026-12-07 — Correção da auditoria de dependências no Windows
 
 - A execução `47942802547` confirmou que os testes estavam passando; a auditoria falhava porque Argos 1.11.0 do PyPI exige Stanza 1.10.1, afetado por um alerta de segurança.
 - Os requisitos fixam o commit upstream oficial `17ed1a9` (Argos 1.11.1), que deixa Stanza/PyTorch opcionais. O build agora rejeita Argos antigo e dependências opcionais residuais; o guia explica que Git é necessário e que builds devem usar ambiente limpo.
-- Validação: 220 testes passaram nas duas cópias. Instalação limpa Windows/Python 3.12.10 instalou Argos 1.11.1, não instalou Stanza e `pip-audit` não encontrou vulnerabilidades nas dependências auditáveis. Como Argos vem de uma URL Git, `pip-audit` o marca como não encontrado no PyPI; o commit está fixado. A repetição do CI após enviar a correção permanece pendente.
+- Validação local: 220 testes passaram nas duas cópias. Instalação limpa Windows/Python 3.12.10 instalou e importou Argos 1.11.1, não instalou Stanza e `pip-audit` não encontrou vulnerabilidades nas dependências auditáveis.
+- CI após o push: run `47954653220` terminou com sucesso; no Windows, 220 testes passaram em 12,24 s e a etapa de auditoria passou. Como Argos vem de uma URL Git, `pip-audit` informa que não encontrou esse pacote no PyPI e o pula; as dependências transitivas são auditadas. Commit `1b07464` em `main`.
 - A beta publicada `0.2.0` não foi reconstruída; seus assets ainda correspondem ao runtime anterior.
 
 ## 0.2.0-beta — 2026-12-07

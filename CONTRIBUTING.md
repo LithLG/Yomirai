@@ -37,12 +37,12 @@ Os resultados são `dist/Yomirai-portable-windows-x64.zip` e `dist/Yomirai-Setup
 Para uma nova versão, atualize `APP_VERSION` em `core/version.py`, gere o bundle, o ZIP e o instalador e publique o instalador numa release do GitHub. Depois que o asset estiver disponível para download, execute:
 
 ```powershell
-python scripts/generate_update_manifest.py --version 0.2.0-beta
+python scripts/generate_update_manifest.py --version 0.2.1-beta
 ```
 
 Use a versão que acabou de publicar. O comando calcula o tamanho e o SHA-256 do instalador em `dist/` e atualiza `updates/latest.json`; confira o arquivo e publique essa alteração no branch `main` depois que a release estiver disponível. Assim, o botão **Verificar atualização** encontra a versão publicada sem consultar a API de releases. Se usar outro caminho para o instalador, informe `--installer`; para gravar em outro lugar, informe `--output`.
 
-O instalador mantém o mesmo `AppId`; o usuário instala a nova versão por cima da anterior e as configurações/cache permanecem na pasta do usuário. A versão incluída em `core/version.py` deve seguir a tag publicada, por exemplo `0.2.0-beta`.
+O instalador mantém o mesmo `AppId`; o usuário instala a nova versão por cima da anterior e as configurações/cache permanecem na pasta do usuário. A versão incluída em `core/version.py` deve seguir a tag publicada, por exemplo `0.2.1-beta`.
 
 ## Princípios de desenvolvimento
 

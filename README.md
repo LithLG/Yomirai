@@ -10,14 +10,14 @@
 
 <p align="center"><strong>Traduza visual novels enquanto joga.</strong><br>Every story deserves to be understood.</p>
 
-<p align="center">Windows 10/11 x64 · Beta 0.2.0 · Licença MIT</p>
+<p align="center">Windows 10/11 x64 · Beta 0.2.1 · Licença MIT</p>
 
 <p align="center">
-  <a href="https://github.com/LithLG/Yomirai/releases/download/v0.2.0-beta/Yomirai-portable-windows-x64.zip"><strong>Baixar ZIP portátil</strong></a>
+  <a href="https://github.com/LithLG/Yomirai/releases/download/v0.2.1-beta/Yomirai-portable-windows-x64.zip"><strong>Baixar ZIP portátil</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/LithLG/Yomirai/releases/download/v0.2.0-beta/Yomirai-Setup-windows-x64.exe"><strong>Baixar instalador</strong></a>
+  <a href="https://github.com/LithLG/Yomirai/releases/download/v0.2.1-beta/Yomirai-Setup-windows-x64.exe"><strong>Baixar instalador</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/LithLG/Yomirai/releases/tag/v0.2.0-beta">Ver release</a>
+  <a href="https://github.com/LithLG/Yomirai/releases/tag/v0.2.1-beta">Ver release</a>
 </p>
 
 ---
@@ -40,12 +40,12 @@ Yomirai captura o texto visível de uma visual novel, reconhece as falas e mostr
 
 ## Baixar e começar
 
-Escolha um dos pacotes na [release beta 0.2.0](https://github.com/LithLG/Yomirai/releases/tag/v0.2.0-beta):
+Escolha um dos pacotes na [release beta 0.2.1](https://github.com/LithLG/Yomirai/releases/tag/v0.2.1-beta):
 
 | Pacote | Tamanho | Como usar |
 |---|---:|---|
-| [ZIP portátil](https://github.com/LithLG/Yomirai/releases/download/v0.2.0-beta/Yomirai-portable-windows-x64.zip) | 353,4 MiB | Extraia a pasta `Yomirai` e execute `Yomirai.exe`. |
-| [Instalador](https://github.com/LithLG/Yomirai/releases/download/v0.2.0-beta/Yomirai-Setup-windows-x64.exe) | 232,9 MiB | Execute o arquivo e siga as etapas do instalador. |
+| [ZIP portátil](https://github.com/LithLG/Yomirai/releases/download/v0.2.1-beta/Yomirai-portable-windows-x64.zip) | 216,5 MiB | Extraia a pasta `Yomirai` e execute `Yomirai.exe`. |
+| [Instalador](https://github.com/LithLG/Yomirai/releases/download/v0.2.1-beta/Yomirai-Setup-windows-x64.exe) | 139,4 MiB | Execute o arquivo e siga as etapas do instalador. |
 
 O instalador não tem assinatura digital; o Windows pode exibir um aviso do SmartScreen.
 
