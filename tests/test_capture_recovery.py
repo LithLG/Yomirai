@@ -47,6 +47,7 @@ def test_capture_error_stops_polling_and_hides_overlay() -> None:
         _capture_generation=0,
         _pending_translations={},
         _sync_capture_control=lambda: button.setText("Iniciar captura"),
+        _refresh_game_profile_combo=lambda: None,
         _hide_caption_overlays=hide_caption_overlays,
         start_button=button,
         status_label=status,

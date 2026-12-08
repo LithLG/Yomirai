@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import re
+
 from PySide6.QtCore import QObject, QRunnable, Signal
 from PIL import Image
 
 from core.cache import TranslationCache
+from core.config import MAX_GLOSSARY_ENTRIES, GlossaryEntry
 from core.context_manager import DialogueContext
 from ocr.rapid_ocr_engine import RapidOCREngine
 from translation.argos_provider import ArgosTranslator
@@ -29,6 +32,10 @@ class TranslationPipeline:
         self.translator = self.argos_translator
         self.cache = TranslationCache()
         self._contexts: dict[str | None, DialogueContext] = {}
+        self.glossary_entries: list[GlossaryEntry] = []
+        self._glossary_replacements: tuple[
+            re.Pattern[str] | None, dict[str, str]
+        ] = (None, {})
         self.source_language = ""
         self.ocr = None
         self.set_source_language(source_language)
@@ -81,6 +88,49 @@ class TranslationPipeline:
         else:
             self._contexts.pop(context_id, None)
 
+    def set_glossary_entries(self, entries: list[GlossaryEntry]) -> None:
+        valid_entries: list[GlossaryEntry] = []
+        seen: set[str] = set()
+        for entry in entries[:MAX_GLOSSARY_ENTRIES]:
+            if not isinstance(entry, GlossaryEntry):
+                continue
+            match_text = entry.match_text.strip()[:200]
+            preferred_text = entry.preferred_text.strip()[:200]
+            key = match_text.casefold()
+            if (
+                not match_text
+                or not preferred_text
+                or key == preferred_text.casefold()
+                or key in seen
+            ):
+                continue
+            seen.add(key)
+            valid_entries.append(GlossaryEntry(match_text, preferred_text))
+
+        ordered = sorted(valid_entries, key=lambda item: len(item.match_text), reverse=True)
+        pattern = (
+            re.compile(
+                "|".join(re.escape(item.match_text) for item in ordered),
+                re.IGNORECASE,
+            )
+            if ordered
+            else None
+        )
+        replacements = {
+            item.match_text.casefold(): item.preferred_text for item in ordered
+        }
+        self.glossary_entries = valid_entries
+        self._glossary_replacements = (pattern, replacements)
+
+    def _apply_glossary(self, text: str) -> str:
+        pattern, replacements = self._glossary_replacements
+        if pattern is None:
+            return text
+        return pattern.sub(
+            lambda match: replacements.get(match.group(0).casefold(), match.group(0)),
+            text,
+        )
+
     @staticmethod
     def _clean_text(text: str) -> str:
         return " ".join((text or "").replace("\u3000", " ").split()).strip()
@@ -115,8 +165,9 @@ class TranslationPipeline:
             provider=self.translation_provider,
         )
         if cached:
-            context.add(original, cached)
-            return original, cached, ""
+            translated = self._apply_glossary(cached)
+            context.add(original, translated)
+            return original, translated, ""
 
         try:
             translated = self.translator.translate(
@@ -128,6 +179,7 @@ class TranslationPipeline:
                 source_language=self.source_language,
                 provider=self.translation_provider,
             )
+            translated = self._apply_glossary(translated)
             context.add(original, translated)
             return original, translated, ""
         except TranslationError as exc:

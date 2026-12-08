@@ -12,6 +12,7 @@ from core.update_manager import (
     RELEASES_PAGE_URL,
     UPDATE_MANIFEST_URL,
     UpdateError,
+    UpdateCheckResult,
     UpdateInfo,
     UpdateManager,
     version_key,
@@ -117,6 +118,34 @@ def test_check_for_update_returns_none_when_app_is_current() -> None:
     )
 
     assert UpdateManager(session).check_for_update("0.1.0-beta") is None
+
+
+def test_check_details_reports_latest_release_when_installed_build_is_newer() -> None:
+    session = FakeSession(
+        [FakeResponse(make_manifest("0.2.2-beta"), url=UPDATE_MANIFEST_URL)]
+    )
+
+    result = UpdateManager(session).check_for_update_details("0.3.0-beta")
+
+    assert isinstance(result, UpdateCheckResult)
+    assert result.installed_version == "0.3.0-beta"
+    assert result.latest_version == "0.2.2-beta"
+    assert result.available_update is None
+    assert result.installed_is_newer is True
+
+
+def test_check_details_includes_available_update_and_release_link() -> None:
+    session = FakeSession(
+        [FakeResponse(make_manifest("0.3.0-beta"), url=UPDATE_MANIFEST_URL)]
+    )
+
+    result = UpdateManager(session).check_for_update_details("0.2.2-beta")
+
+    assert result.latest_version == "0.3.0-beta"
+    assert result.available_update is not None
+    assert result.available_update.version == "0.3.0-beta"
+    assert result.latest_release_url.endswith("/v0.3.0-beta")
+    assert result.installed_is_newer is False
 
 
 def test_check_for_update_rejects_a_redirected_manifest_response() -> None:

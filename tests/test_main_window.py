@@ -12,7 +12,8 @@ from PySide6.QtGui import QKeySequence, QShortcut, QWheelEvent
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
 
 from app import main_window as main_window_module
-from core.config import AppConfig
+from core.config import AppConfig, CaptionBoxConfig, GameProfileConfig
+from core.update_manager import UpdateCheckResult, UpdateInfo
 from ui_icons import arrow_asset_paths
 
 
@@ -75,6 +76,9 @@ class FakePipeline:
     def clear_context(self, _context_id: str | None = None) -> None:
         pass
 
+    def set_glossary_entries(self, _entries) -> None:
+        pass
+
 
 @pytest.fixture(scope="session")
 def qt_app() -> Iterator[QApplication]:
@@ -129,6 +133,11 @@ def test_update_button_is_adjacent_to_theme_control(window) -> None:
     assert topbar_widgets.index(window.update_button) == topbar_widgets.index(window.theme_button) + 1
 
 
+def test_game_profile_creation_button_is_named_clearly(window) -> None:
+    assert window.profile_save_as_button.text() == "Criar perfil"
+    assert window.profile_save_as_button.accessibleName() == "Criar perfil para outro jogo"
+
+
 def test_update_check_dispatches_a_worker_without_blocking_the_window(window) -> None:
     dispatched = []
     window.thread_pool = SimpleNamespace(start=dispatched.append)
@@ -142,6 +151,144 @@ def test_update_check_dispatches_a_worker_without_blocking_the_window(window) ->
     assert window.update_button.text() == "Verificando…"
 
     window._reset_update_controls()
+
+
+def test_update_check_explains_when_development_build_is_ahead(window, monkeypatch) -> None:
+    messages = []
+    monkeypatch.setattr(
+        main_window_module.QMessageBox,
+        "information",
+        lambda *_args: messages.append(_args[-1]),
+    )
+
+    window._on_update_check_finished(
+        UpdateCheckResult("0.3.0-beta", "0.2.2-beta", "https://github.com/LithLG/Yomirai/releases/tag/v0.2.2-beta", None)
+    )
+
+    assert len(messages) == 1
+    assert "0.3.0-beta" in messages[0]
+    assert "0.2.2-beta" in messages[0]
+    assert "à frente" in messages[0]
+
+
+def test_update_check_shows_versions_and_next_steps_before_download(window, monkeypatch) -> None:
+    prompts = []
+    monkeypatch.setattr(window, "_confirm_yes_no", lambda _title, text: prompts.append(text) or False)
+    monkeypatch.setattr(main_window_module.sys, "frozen", True, raising=False)
+    update = UpdateInfo(
+        version="0.3.0-beta",
+        tag="v0.3.0-beta",
+        asset_url="https://github.com/LithLG/Yomirai/releases/download/v0.3.0-beta/Yomirai-Setup-windows-x64.exe",
+        asset_size=2 * 1024 * 1024,
+        sha256="a" * 64,
+        release_url="https://github.com/LithLG/Yomirai/releases/tag/v0.3.0-beta",
+    )
+
+    window._on_update_check_finished(
+        UpdateCheckResult("0.2.2-beta", "0.3.0-beta", update.release_url, update)
+    )
+
+    assert len(prompts) == 1
+    assert "0.2.2-beta" in prompts[0]
+    assert "0.3.0-beta" in prompts[0]
+    assert "conferir o arquivo" in prompts[0]
+    assert "instalador" in prompts[0]
+
+
+def test_update_reports_verified_download_before_opening_installer(
+    window, monkeypatch, tmp_path: Path
+) -> None:
+    installer = tmp_path / "Yomirai-Setup.exe"
+    installer.write_bytes(b"verified")
+    messages = []
+    launched = []
+    monkeypatch.setattr(
+        main_window_module.QMessageBox,
+        "information",
+        lambda *_args: messages.append(_args[-1]),
+    )
+    monkeypatch.setattr(window, "_launch_update_installer", launched.append)
+
+    window._confirm_verified_installer_and_launch(installer)
+
+    assert len(messages) == 1
+    assert "integridade passou" in messages[0]
+    assert launched == [installer]
+
+
+def test_switching_game_profiles_applies_and_persists_per_game_settings(window) -> None:
+    original_profile = window.config.game_profiles[0]
+    region = {"left": 20, "top": 30, "width": 500, "height": 100}
+    profile = GameProfileConfig(
+        name="Steins;Gate",
+        source_language="EN",
+        translation_provider="deepl",
+        overlay_mode="replace",
+        azure_translator_region="brazilsouth",
+        overlays=[CaptionBoxConfig(capture_region=region, geometry={**region, "top": 150})],
+    )
+    window.config.game_profiles.append(profile)
+    window._refresh_game_profile_combo()
+
+    window.game_profile_combo.setCurrentIndex(1)
+
+    assert window.config.active_game_profile_id == profile.profile_id
+    assert window.config.source_language == "EN"
+    assert window.pipeline.source_language == "EN"
+    assert window.config.translation_provider == "deepl"
+    assert window.config.overlay_mode == "replace"
+    assert window.config.azure_translator_region == "brazilsouth"
+    assert window.azure_region_edit.text() == "brazilsouth"
+    assert window.box_configs[0].capture_region == region
+    assert window.config.game_profiles[0].profile_id == original_profile.profile_id
+    assert window.config.game_profiles[0].source_language == "JA"
+
+
+def test_deleting_active_game_profile_loads_the_remaining_profile(window, monkeypatch) -> None:
+    first = window.config.game_profiles[0]
+    first.name = "Padrão"
+    second = GameProfileConfig(name="Outro jogo", source_language="EN", translation_provider="deepl")
+    window.config.game_profiles.append(second)
+    window.config.active_game_profile_id = second.profile_id
+    window._apply_profile_to_config(second)
+    window._refresh_game_profile_combo()
+    monkeypatch.setattr(window, "_confirm_yes_no", lambda *_args, **_kwargs: True)
+
+    window._delete_active_profile()
+
+    assert [profile.profile_id for profile in window.config.game_profiles] == [first.profile_id]
+    assert window.config.active_game_profile_id == first.profile_id
+    assert window.config.source_language == "JA"
+    assert window.pipeline.source_language == "JA"
+    assert window.config.translation_provider == "argos"
+
+
+def test_saving_glossary_schedules_current_dialogue_for_a_new_read(window) -> None:
+    window._legacy_state["last_text"] = "current dialogue"
+    window._last_text = "current dialogue"
+    revision = window._glossary_revision
+
+    window._update_glossary([main_window_module.GlossaryEntry("Organization", "Order")])
+
+    assert window._glossary_revision == revision + 1
+    assert window._legacy_state["last_text"] == ""
+    assert window._last_text == ""
+    assert window.config.glossary_entries[0].preferred_text == "Order"
+
+
+def test_old_translation_result_is_ignored_after_glossary_changes(window) -> None:
+    state = window._legacy_state
+    state["last_text"] = "current dialogue"
+    state["glossary_revision"] = 0
+    window._glossary_revision = 1
+    window._translation_running = True
+
+    window._on_automatic_translation_finished(
+        None, "current dialogue", "digest", "current dialogue", "Old wording", ""
+    )
+
+    assert state["last_text"] == ""
+    assert window.translation_label.text() != "Old wording"
 
 
 def test_update_installer_receives_a_valid_quoted_directory_argument(

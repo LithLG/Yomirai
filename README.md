@@ -10,14 +10,14 @@
 
 <p align="center"><strong>Traduza visual novels enquanto joga.</strong><br>Every story deserves to be understood.</p>
 
-<p align="center">Windows 10/11 x64 · Beta 0.2.2 · Licença MIT</p>
+<p align="center">Windows 10/11 x64 · Beta 0.3.0 · Licença MIT</p>
 
 <p align="center">
-  <a href="https://github.com/LithLG/Yomirai/releases/download/v0.2.2-beta/Yomirai-portable-windows-x64.zip"><strong>Baixar ZIP portátil</strong></a>
+  <a href="https://github.com/LithLG/Yomirai/releases/download/v0.3.0-beta/Yomirai-portable-windows-x64.zip"><strong>Baixar ZIP portátil</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/LithLG/Yomirai/releases/download/v0.2.2-beta/Yomirai-Setup-windows-x64.exe"><strong>Baixar instalador</strong></a>
+  <a href="https://github.com/LithLG/Yomirai/releases/download/v0.3.0-beta/Yomirai-Setup-windows-x64.exe"><strong>Baixar instalador</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/LithLG/Yomirai/releases/tag/v0.2.2-beta">Ver release</a>
+  <a href="https://github.com/LithLG/Yomirai/releases/tag/v0.3.0-beta">Ver release</a>
 </p>
 
 ---
@@ -35,17 +35,20 @@ Yomirai captura o texto visível de uma visual novel, reconhece as falas e mostr
 - Caixas de legenda independentes, com posição, fonte, cores e opacidade ajustáveis.
 - Popup compacto para controlar a captura com a janela principal minimizada.
 - Atalhos globais configuráveis para as ações principais.
-- Verificação manual e instalação de atualizações pelo aplicativo.
+- Perfis de jogo para salvar e alternar entre configurações de captura e tradução.
+- Glossário personalizado para padronizar termos na tradução exibida.
+- Verificação de atualização com etapas e versões apresentadas com clareza.
+- Instalação de atualizações pelo próprio aplicativo.
 - Temas claro e escuro na interface principal.
 
 ## Baixar e começar
 
-Escolha um dos pacotes na [release beta 0.2.2](https://github.com/LithLG/Yomirai/releases/tag/v0.2.2-beta):
+Escolha um dos pacotes na [release beta 0.3.0](https://github.com/LithLG/Yomirai/releases/tag/v0.3.0-beta):
 
 | Pacote | Tamanho | Como usar |
 |---|---:|---|
-| [ZIP portátil](https://github.com/LithLG/Yomirai/releases/download/v0.2.2-beta/Yomirai-portable-windows-x64.zip) | 216,5 MiB | Extraia a pasta `Yomirai` e execute `Yomirai.exe`. |
-| [Instalador](https://github.com/LithLG/Yomirai/releases/download/v0.2.2-beta/Yomirai-Setup-windows-x64.exe) | 139,4 MiB | Execute o arquivo e siga as etapas do instalador. |
+| [ZIP portátil](https://github.com/LithLG/Yomirai/releases/download/v0.3.0-beta/Yomirai-portable-windows-x64.zip) | 216,5 MiB | Extraia a pasta `Yomirai` e execute `Yomirai.exe`. |
+| [Instalador](https://github.com/LithLG/Yomirai/releases/download/v0.3.0-beta/Yomirai-Setup-windows-x64.exe) | 139,4 MiB | Execute o arquivo e siga as etapas do instalador. |
 
 O instalador não tem assinatura digital; o Windows pode exibir um aviso do SmartScreen.
 

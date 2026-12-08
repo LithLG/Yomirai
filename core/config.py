@@ -17,6 +17,8 @@ DEFAULT_CAPTION_BACKGROUND_OPACITY = 88
 MAX_RECT_COORDINATE = 65_536
 MAX_RECT_DIMENSION = 32_768
 MAX_RECT_AREA = 64_000_000
+MAX_GAME_PROFILES = 50
+MAX_GLOSSARY_ENTRIES = 500
 DEFAULT_SHORTCUTS = {
     "region_selection_shortcut": "Ctrl+Shift+R",
     "capture_toggle_shortcut": "Ctrl+Shift+C",
@@ -121,6 +123,97 @@ class CaptionBoxConfig:
 
 
 @dataclass
+class GameProfileConfig:
+    """A named set of per-game capture and translation preferences."""
+
+    profile_id: str = field(default_factory=lambda: uuid4().hex)
+    name: str = ""
+    source_language: str = "JA"
+    translation_provider: str = "argos"
+    overlay_mode: str = "both"
+    azure_translator_region: str = ""
+    overlays: list[CaptionBoxConfig] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, value: object) -> "GameProfileConfig | None":
+        if not isinstance(value, dict):
+            return None
+        name = value.get("name")
+        if not isinstance(name, str):
+            return None
+        name = " ".join(name.split())[:80]
+        if not name:
+            return None
+        profile_id = value.get("profile_id")
+        if (
+            not isinstance(profile_id, str)
+            or not profile_id.strip()
+            or len(profile_id) > 64
+        ):
+            profile_id = uuid4().hex
+        else:
+            profile_id = profile_id.strip()
+        source_language = value.get("source_language")
+        if source_language not in ("JA", "EN"):
+            source_language = "JA"
+        provider = value.get("translation_provider")
+        if provider not in ("argos", "deepl", "azure"):
+            provider = "argos"
+        mode = value.get("overlay_mode")
+        if mode not in ("both", "replace"):
+            mode = "both"
+        region = value.get("azure_translator_region")
+        region = region.strip()[:128] if isinstance(region, str) else ""
+        overlays: list[CaptionBoxConfig] = []
+        seen_ids: set[str] = set()
+        raw_overlays = value.get("overlays", [])
+        if isinstance(raw_overlays, list):
+            for item in raw_overlays[:100]:
+                box = CaptionBoxConfig.from_dict(item)
+                if box is None:
+                    continue
+                if box.box_id in seen_ids:
+                    box.box_id = uuid4().hex
+                seen_ids.add(box.box_id)
+                overlays.append(box)
+        return cls(
+            profile_id=profile_id,
+            name=name,
+            source_language=source_language,
+            translation_provider=provider,
+            overlay_mode=mode,
+            azure_translator_region=region,
+            overlays=overlays,
+        )
+
+
+@dataclass
+class GlossaryEntry:
+    """A deterministic replacement applied to provider output."""
+
+    match_text: str = ""
+    preferred_text: str = ""
+
+    @classmethod
+    def from_dict(cls, value: object) -> "GlossaryEntry | None":
+        if not isinstance(value, dict):
+            return None
+        match_text = value.get("match_text")
+        preferred_text = value.get("preferred_text")
+        if not isinstance(match_text, str) or not isinstance(preferred_text, str):
+            return None
+        match_text = match_text.strip()[:200]
+        preferred_text = preferred_text.strip()[:200]
+        if (
+            not match_text
+            or not preferred_text
+            or match_text.casefold() == preferred_text.casefold()
+        ):
+            return None
+        return cls(match_text=match_text, preferred_text=preferred_text)
+
+
+@dataclass
 class AppConfig:
     region: dict[str, int] | None = None
     overlays: list[CaptionBoxConfig] = field(default_factory=list)
@@ -140,6 +233,9 @@ class AppConfig:
     reprocess_dialogue_shortcut: str = DEFAULT_SHORTCUTS["reprocess_dialogue_shortcut"]
     overlay_mode_toggle_shortcut: str = DEFAULT_SHORTCUTS["overlay_mode_toggle_shortcut"]
     popup_toggle_shortcut: str = DEFAULT_SHORTCUTS["popup_toggle_shortcut"]
+    game_profiles: list[GameProfileConfig] = field(default_factory=list)
+    active_game_profile_id: str = ""
+    glossary_entries: list[GlossaryEntry] = field(default_factory=list)
 
     @classmethod
     def load(cls) -> "AppConfig":
@@ -156,6 +252,7 @@ class AppConfig:
                 if key in raw and key not in (
                     "overlays", "popup_enabled", "theme",
                     "include_captions_in_external_capture",
+                    "game_profiles", "glossary_entries",
                 )
             }
             overlays: list[CaptionBoxConfig] = []
@@ -180,6 +277,43 @@ class AppConfig:
                     )
                 ]
             allowed["overlays"] = overlays
+            profiles: list[GameProfileConfig] = []
+            seen_profile_ids: set[str] = set()
+            seen_profile_names: set[str] = set()
+            raw_profiles = raw.get("game_profiles", [])
+            if isinstance(raw_profiles, list):
+                for item in raw_profiles[:MAX_GAME_PROFILES]:
+                    profile = GameProfileConfig.from_dict(item)
+                    if profile is None:
+                        continue
+                    if profile.profile_id in seen_profile_ids:
+                        profile.profile_id = uuid4().hex
+                    if profile.name.casefold() in seen_profile_names:
+                        continue
+                    seen_profile_ids.add(profile.profile_id)
+                    seen_profile_names.add(profile.name.casefold())
+                    profiles.append(profile)
+            allowed["game_profiles"] = profiles
+            active_profile_id = raw.get("active_game_profile_id", "")
+            allowed["active_game_profile_id"] = (
+                active_profile_id
+                if isinstance(active_profile_id, str)
+                and any(profile.profile_id == active_profile_id for profile in profiles)
+                else ""
+            )
+            glossary_entries: list[GlossaryEntry] = []
+            seen_glossary_terms: set[str] = set()
+            raw_glossary = raw.get("glossary_entries", [])
+            if isinstance(raw_glossary, list):
+                for item in raw_glossary[:MAX_GLOSSARY_ENTRIES]:
+                    entry = GlossaryEntry.from_dict(item)
+                    if (
+                        entry is not None
+                        and entry.match_text.casefold() not in seen_glossary_terms
+                    ):
+                        seen_glossary_terms.add(entry.match_text.casefold())
+                        glossary_entries.append(entry)
+            allowed["glossary_entries"] = glossary_entries
             allowed["popup_enabled"] = raw.get("popup_enabled", False) is True
             allowed["include_captions_in_external_capture"] = (
                 raw.get("include_captions_in_external_capture", False) is True

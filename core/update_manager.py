@@ -56,6 +56,22 @@ class UpdateInfo:
     release_url: str
 
 
+@dataclass(frozen=True)
+class UpdateCheckResult:
+    """Describes the installed and latest published versions."""
+
+    installed_version: str
+    latest_version: str
+    latest_release_url: str
+    available_update: UpdateInfo | None
+
+    @property
+    def installed_is_newer(self) -> bool:
+        installed = version_key(self.installed_version)
+        latest = version_key(self.latest_version)
+        return installed is not None and latest is not None and installed > latest
+
+
 def version_key(version: str) -> tuple[object, ...] | None:
     match = _SEMVER.fullmatch(version.strip())
     if match is None:
@@ -244,6 +260,11 @@ class UpdateManager:
         self._session = session or requests.Session()
 
     def check_for_update(self, current_version: str) -> UpdateInfo | None:
+        """Compatibility helper returning only an installable update, if any."""
+        return self.check_for_update_details(current_version).available_update
+
+    def check_for_update_details(self, current_version: str) -> UpdateCheckResult:
+        """Fetch the latest published version and compare it with this installation."""
         current_key = version_key(current_version)
         if current_key is None:
             raise UpdateError("A versão instalada não está em um formato reconhecido.")
@@ -286,9 +307,13 @@ class UpdateManager:
                 "Não foi possível consultar as atualizações no GitHub. Confira a conexão e tente novamente."
             ) from exc
         update = _manifest_to_update(manifest)
-        if version_key(update.version) <= current_key:
-            return None
-        return update
+        latest_key = version_key(update.version)
+        return UpdateCheckResult(
+            installed_version=current_version,
+            latest_version=update.version,
+            latest_release_url=update.release_url,
+            available_update=update if latest_key > current_key else None,
+        )
 
     def download_installer(
         self,

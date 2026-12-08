@@ -5,7 +5,7 @@ import pytest
 
 from core import config
 from core.cache import TranslationCache
-from core.config import AppConfig, CaptionBoxConfig
+from core.config import AppConfig, CaptionBoxConfig, GameProfileConfig, GlossaryEntry
 
 
 def test_load_migrates_legacy_config_and_keeps_source(
@@ -237,9 +237,105 @@ def test_config_save_keeps_previous_file_when_atomic_replace_fails(
     monkeypatch.setattr(config.os, "replace", fail_replace)
     with pytest.raises(OSError, match="replace failed"):
         AppConfig(overlay_mode="both").save()
-
     assert path.read_text(encoding="utf-8") == original
     assert not (current / "config.json.tmp").exists()
+
+
+def test_game_profile_config_validates_and_round_trips(tmp_path: Path, monkeypatch) -> None:
+    current = tmp_path / "yomirai"
+    monkeypatch.setattr(config, "APP_DIR", current)
+    monkeypatch.setattr(config, "LEGACY_APP_DIR", tmp_path / "legacy")
+    profile = GameProfileConfig.from_dict({
+        "profile_id": "sg-profile",
+        "name": "  Steins;Gate  ",
+        "source_language": "EN",
+        "translation_provider": "deepl",
+        "overlay_mode": "replace",
+        "azure_translator_region": "brazilsouth",
+        "overlays": [{
+            "box_id": "caption-1",
+            "capture_region": {"left": 10, "top": 20, "width": 400, "height": 80},
+        }],
+    })
+    assert profile is not None
+    settings = AppConfig(
+        game_profiles=[profile],
+        active_game_profile_id=profile.profile_id,
+    )
+
+    settings.save()
+    loaded = AppConfig.load()
+
+    assert loaded.active_game_profile_id == "sg-profile"
+    assert loaded.game_profiles[0].name == "Steins;Gate"
+    assert loaded.game_profiles[0].source_language == "EN"
+    assert loaded.game_profiles[0].translation_provider == "deepl"
+    assert loaded.game_profiles[0].overlay_mode == "replace"
+    assert loaded.game_profiles[0].azure_translator_region == "brazilsouth"
+    assert loaded.game_profiles[0].overlays[0].box_id == "caption-1"
+
+
+def test_game_profile_loader_discards_invalid_duplicate_and_oversized_entries() -> None:
+    profiles = [
+        {"profile_id": "one", "name": "Game", "source_language": "EN"},
+        {"profile_id": "two", "name": " game ", "translation_provider": "unknown"},
+        {"profile_id": "three", "name": "   "},
+    ]
+
+    profile = GameProfileConfig.from_dict(profiles[0])
+    assert profile is not None
+    assert profile.name == "Game"
+    assert profile.source_language == "EN"
+    assert profile.translation_provider == "argos"
+    assert GameProfileConfig.from_dict(profiles[2]) is None
+
+
+def test_config_loader_bounds_profiles_and_deduplicates_names_and_ids(
+    tmp_path: Path, monkeypatch
+) -> None:
+    current = tmp_path / "yomirai"
+    current.mkdir()
+    monkeypatch.setattr(config, "APP_DIR", current)
+    monkeypatch.setattr(config, "LEGACY_APP_DIR", tmp_path / "legacy")
+    profiles = [{"profile_id": "duplicate", "name": f"Game {index}"} for index in range(52)]
+    profiles[1]["profile_id"] = "duplicate"
+    (current / "config.json").write_text(json.dumps({"game_profiles": profiles}), encoding="utf-8")
+
+    loaded = AppConfig.load()
+
+    assert len(loaded.game_profiles) == config.MAX_GAME_PROFILES
+    assert loaded.game_profiles[0].name == "Game 0"
+    assert loaded.game_profiles[1].profile_id != loaded.game_profiles[0].profile_id
+    assert len({item.profile_id for item in loaded.game_profiles}) == len(loaded.game_profiles)
+    assert len({item.name.casefold() for item in loaded.game_profiles}) == len(loaded.game_profiles)
+
+    (current / "config.json").write_text(
+        json.dumps({"game_profiles": [
+            {"profile_id": "one", "name": "Game"},
+            {"profile_id": "two", "name": " game "},
+            {"profile_id": "bad", "name": " "},
+        ]}),
+        encoding="utf-8",
+    )
+    assert [item.name for item in AppConfig.load().game_profiles] == ["Game"]
+
+
+def test_glossary_entries_are_bounded_validated_and_persisted(tmp_path: Path, monkeypatch) -> None:
+    current = tmp_path / "yomirai"
+    monkeypatch.setattr(config, "APP_DIR", current)
+    monkeypatch.setattr(config, "LEGACY_APP_DIR", tmp_path / "legacy")
+    entry = GlossaryEntry.from_dict({
+        "match_text": "  the Organization  ",
+        "preferred_text": "  a Organização  ",
+    })
+    assert entry == GlossaryEntry("the Organization", "a Organização")
+    assert GlossaryEntry.from_dict({"match_text": "Same", "preferred_text": "Same"}) is None
+    assert GlossaryEntry.from_dict({"match_text": "Same", "preferred_text": "same"}) is None
+    assert GlossaryEntry.from_dict({"match_text": " ", "preferred_text": "Term"}) is None
+
+    AppConfig(glossary_entries=[entry]).save()
+
+    assert AppConfig.load().glossary_entries == [entry]
 
 
 def test_azure_provider_and_region_are_saved_with_preferences(tmp_path: Path, monkeypatch) -> None:

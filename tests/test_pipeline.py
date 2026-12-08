@@ -1,6 +1,7 @@
 from PIL import Image
 
 from core import pipeline as pipeline_module
+from core.config import GlossaryEntry
 from core.pipeline import ProcessingTask, TranslationPipeline
 from translation.deepl_provider import TranslationError
 
@@ -162,6 +163,28 @@ def test_pipeline_cache_hit_skips_translation_and_adds_context(monkeypatch) -> N
     assert translator.calls == []
     assert cache.writes == []
     assert "Japanese: こんにちは" in pipeline.context.render()
+
+
+def test_custom_glossary_replacements_are_applied_after_provider_and_cache(monkeypatch) -> None:
+    translator = FakeTranslator("The Organization arrived")
+    cache = FakeCache()
+    pipeline = make_pipeline(monkeypatch, FakeOCR("組織が来た"), translator, cache)
+    pipeline.set_glossary_entries([
+        GlossaryEntry("The Organization", "The Order"),
+        GlossaryEntry("Order", "Syndicate"),
+    ])
+
+    first = pipeline.translate_text("組織が来た")
+    second = pipeline.translate_text("組織が来た")
+    pipeline.set_glossary_entries([GlossaryEntry("The Organization", "The Society")])
+    edited_rule = pipeline.translate_text("組織が来た")
+
+    assert first == ("組織が来た", "The Order arrived", "")
+    assert second == first
+    assert edited_rule == ("組織が来た", "The Society arrived", "")
+    assert cache.writes == [("組織が来た", "The Organization arrived")]
+    assert translator.calls == [("組織が来た", "")]
+    assert cache.writes == [("組織が来た", "The Organization arrived")]
 
 
 def test_pipeline_context_is_isolated_per_caption_box(monkeypatch) -> None:

@@ -4,6 +4,8 @@
 
 Yomirai é um aplicativo desktop para Windows que captura uma região da tela, reconhece diálogos em japonês ou inglês e mostra a tradução em caixas sobre a visual novel. Argos Translate é o provedor local padrão; DeepL e Azure Translator são opções de tradução em nuvem.
 
+O código-fonte está preparado para a beta `0.3.0-beta`, com perfis manuais por jogo, glossário personalizado e mensagens de atualização mais claras. Os pacotes Windows foram gerados e validados localmente. A publicação no GitHub ainda está pendente; até enviar `updates/latest.json`, o botão de atualização continua apontando para `v0.2.2-beta`.
+
 O README público é a página de entrada para jogadores: apresenta o logotipo da marca com versões adequadas a temas claro/escuro, links de download da beta, primeiros passos, provedores, privacidade, compatibilidade e licenças. Instruções de desenvolvimento detalhadas permanecem em `CONTRIBUTING.md`.
 
 ## Arquitetura
@@ -24,10 +26,12 @@ Captura, OCR, tradução, cache e interface ficam em módulos separados. A captu
 - Argos local como padrão, com preparo de modelos sob demanda.
 - Adaptadores opcionais para DeepL e Azure Translator.
 - Caixas independentes, temas claro/escuro e popup compacto.
+- Perfis nomeados por jogo guardam idioma, provedor, modo de legenda, região Azure e configuração das caixas. O usuário seleciona o perfil manualmente; não há detecção do processo do jogo.
+- Glossário local e global substitui expressões no texto traduzido, sem diferenciar maiúsculas/minúsculas. A resposta original do provedor continua na cache, permitindo editar as regras sem repetir chamadas de tradução. A regra corresponde ao texto que aparece na tradução final.
 - Os ícones da janela, do popup e das legendas usam 18 SVGs Lucide locais; dois recortes compactos atendem aos pequenos seletores Qt. `ui_icons.py` renderiza e recolore com `QSvgRenderer`, mantém cache e não adiciona pacote Python. O PyInstaller leva os SVGs no bundle; o ZIP/instalador copia as licenças ISC e MIT necessárias.
 - Área **Atalhos de teclado** no fim da interface, acessível pela navegação lateral, com seis comandos editáveis nesta ordem de prioridade: selecionar região, iniciar/pausar captura, mostrar/ocultar legendas, reprocessar diálogo, alternar entre original + tradução/somente tradução e abrir/fechar popup. Padrões: `Ctrl+Shift+R`, `Ctrl+Shift+C`, `Ctrl+Shift+H`, `Ctrl+Shift+D`, `Ctrl+Shift+M` e `Ctrl+Shift+P`. As configurações persistem e podem ser restauradas. No Windows, os atalhos são globais; seleção também está disponível no popup. Combinações exigem Ctrl, uma tecla final suportada e precisam ser únicas; conflitos com outros programas são informados. O texto introdutório orienta usar Ctrl/Shift/Alt e uma tecla final; cada comando tem uma descrição específica. Reprocessar diálogo requer captura ativa.
 - Credenciais de serviços em nuvem armazenadas pelo Gerenciador de Credenciais do Windows.
-- O botão **Verificar atualização** ao lado do tema lê `updates/latest.json`, baixa o instalador oficial em segundo plano, verifica endereço, tamanho e SHA-256 e pede confirmação antes de abrir o Inno Setup. Não consulta a API REST de releases nem usa token. A release `v0.2.2-beta` contém a correção de aspas ao informar o diretório ao Inno Setup. Versões 0.2.0/0.2.1 precisam instalar manualmente a 0.2.2 uma vez; depois disso, o botão usa o caminho corrigido. A atualização ponta a ponta em uma instalação existente ainda precisa de validação manual.
+- O botão **Verificar atualização** ao lado do tema lê `updates/latest.json`, baixa o instalador oficial em segundo plano e confere endereço, tamanho e SHA-256. O candidato local mostra as versões instalada/publicada, explica download e instalação e diferencia uma cópia de desenvolvimento que esteja à frente da release. A atualização ponta a ponta em uma instalação existente ainda precisa de validação manual.
 - Testes unitários com dublês e workflow de CI no Windows.
 
 ## Limitações
@@ -53,6 +57,8 @@ Captura, OCR, tradução, cache e interface ficam em módulos separados. A captu
 - `ui_icons.py` e `assets/icons/lucide/`: renderização e SVGs Lucide locais usados pelas janelas.
 
 ## Validação mais recente
+
+- Candidato `0.3.0-beta` (2026-12-08): suíte → **236 passed** na raiz e em `github/`. ZIP portátil: 227.039.203 bytes, SHA-256 `3FC9BB64027765BFC0C0E210E705F066FF0284B4C64556B20DE6A60D49FFBECC`; inspeção, extração e inicialização por 20 s passaram. Instalador: 146.136.206 bytes, SHA-256 `28771987A819EA2CA8EEBF16CD56E399E2EC2D8DE9F3A99AF2328CEC18FB3354`, produto 0.3.0, `NotSigned`. O teste de instalação foi interrompido pelo guard ao detectar uma instalação existente; ela não foi modificada. `git diff --check` passou. Publicação GitHub e teste de atualização em instalação existente ainda pendentes.
 
 - CI Windows/Python 3.12 `47954653220`, commit `1b07464`: **220 testes passaram em 12,24 s** e a auditoria concluiu com sucesso, sem vulnerabilidades conhecidas nas dependências auditáveis. `pip-audit` marca Argos 1.11.1 como não encontrado no PyPI porque veio de URL Git fixa; suas dependências transitivas foram auditadas. A execução anterior `47942802547` explica a correção: Argos 1.11.0 do PyPI instalava Stanza 1.10.1 (PYSEC-2026-3075).
 - Instalação limpa local em Windows/Python 3.12.10 com `requirements-ocr.txt`: Argos 1.11.1 instalado e importado, Stanza ausente, `pip-audit` sem vulnerabilidades conhecidas nas dependências auditáveis. O script de empacotamento bloqueia builds com a versão antiga ou dependências opcionais residuais. Os assets publicados da beta 0.2.0 ainda usam o runtime anterior.

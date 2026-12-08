@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import copy
 import subprocess
 import sys
 import time
@@ -21,6 +22,9 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QInputDialog,
+    QTableWidget,
+    QTableWidgetItem,
     QKeySequenceEdit,
     QMainWindow,
     QMessageBox,
@@ -39,7 +43,15 @@ from capture.region_selector import RegionSelector
 from capture.global_hotkey import GlobalHotkeyRegistry, windows_hotkey
 from capture.window_z_order import ensure_native_topmost
 from core.argos_setup_task import ArgosModelSetupTask
-from core.config import AppConfig, CaptionBoxConfig, DEFAULT_SHORTCUTS
+from core.config import (
+    AppConfig,
+    CaptionBoxConfig,
+    GameProfileConfig,
+    GlossaryEntry,
+    MAX_GAME_PROFILES,
+    MAX_GLOSSARY_ENTRIES,
+    DEFAULT_SHORTCUTS,
+)
 from core.credentials import (
     clear_legacy_deepl_key,
     load_azure_translator_key,
@@ -48,7 +60,13 @@ from core.credentials import (
     save_deepl_key,
 )
 from core.pipeline import ProcessingTask, TranslationPipeline
-from core.update_manager import RELEASES_PAGE_URL, UpdateInfo, UpdateManager, UpdateWorker
+from core.update_manager import (
+    RELEASES_PAGE_URL,
+    UpdateCheckResult,
+    UpdateInfo,
+    UpdateManager,
+    UpdateWorker,
+)
 from core.version import APP_VERSION
 from overlay.translation_overlay import TranslationOverlay
 from overlay.floating_popup import FloatingPopup
@@ -113,6 +131,18 @@ class MainWindow(QMainWindow):
                 QApplication.instance().setWindowIcon(QIcon(str(app_icon_path)))
 
         self.config = AppConfig.load()
+        if self.config.game_profiles:
+            active_profile = next(
+                (item for item in self.config.game_profiles
+                 if item.profile_id == self.config.active_game_profile_id),
+                self.config.game_profiles[0],
+            )
+            self.config.active_game_profile_id = active_profile.profile_id
+            self._apply_profile_to_config(active_profile)
+        else:
+            initial_profile = self._profile_snapshot("Padrão")
+            self.config.game_profiles = [initial_profile]
+            self.config.active_game_profile_id = initial_profile.profile_id
         self._ui_icon_color = "#718cff" if self.config.theme == "dark" else "#4668dc"
         self.box_configs = self.config.overlays
         self.region: dict[str, int] | None = (
@@ -123,6 +153,8 @@ class MainWindow(QMainWindow):
             translation_provider=self.config.translation_provider,
             azure_translator_region=self.config.azure_translator_region,
         )
+        self._glossary_revision = 0
+        self.pipeline.set_glossary_entries(self.config.glossary_entries)
         self._saved_deepl_key: str | None = None
         self._saved_azure_translator_key: str | None = None
         self._credential_error = ""
@@ -415,6 +447,35 @@ class MainWindow(QMainWindow):
         self.status_label.setAccessibleDescription("Estado atual da captura e tradução")
         self.status_label.setWordWrap(True)
         capture_layout.addWidget(self.status_label)
+
+        profile_row = QHBoxLayout()
+        profile_row.addWidget(QLabel("Perfil do jogo"))
+        self.game_profile_combo = QComboBox()
+        self.game_profile_combo.setObjectName("gameProfile")
+        self.game_profile_combo.setAccessibleName("Selecionar perfil do jogo")
+        self.game_profile_combo.setToolTip(
+            "Selecione manualmente um perfil salvo para este jogo."
+        )
+        self.game_profile_combo.setMinimumWidth(0)
+        self.game_profile_combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.game_profile_combo.currentIndexChanged.connect(self._activate_game_profile)
+        profile_row.addWidget(self.game_profile_combo, 1)
+        self.profile_save_as_button = QPushButton("Criar perfil")
+        self.profile_save_as_button.setAccessibleName("Criar perfil para outro jogo")
+        self.profile_save_as_button.setToolTip("Criar um perfil com as configurações atuais")
+        self.profile_save_as_button.clicked.connect(self._save_profile_as)
+        profile_row.addWidget(self.profile_save_as_button)
+        self.profile_update_button = QPushButton("Salvar perfil")
+        self.profile_update_button.setAccessibleName("Salvar as configurações neste perfil")
+        self.profile_update_button.setToolTip("Atualizar o perfil selecionado com as configurações atuais")
+        self.profile_update_button.clicked.connect(self._save_active_profile)
+        profile_row.addWidget(self.profile_update_button)
+        self.profile_delete_button = QPushButton("Apagar perfil")
+        self.profile_delete_button.setAccessibleName("Apagar perfil do jogo")
+        self.profile_delete_button.setToolTip("Apagar o perfil selecionado")
+        self.profile_delete_button.clicked.connect(self._delete_active_profile)
+        profile_row.addWidget(self.profile_delete_button)
+        capture_layout.addLayout(profile_row)
         page_layout.addWidget(capture_card)
 
         preferences_card = QFrame()
@@ -814,8 +875,16 @@ class MainWindow(QMainWindow):
         self.clear_history_button.setToolTip("Apagar o cache local de falas e traduções")
         self.clear_history_button.clicked.connect(self._clear_translation_history)
         history_row.addWidget(self.clear_history_button)
+        self.glossary_button = QPushButton("Glossário personalizado")
+        self.glossary_button.setAccessibleName("Editar glossário personalizado")
+        self.glossary_button.setToolTip(
+            "Substituir expressões do resultado traduzido por uma forma que você escolher."
+        )
+        self.glossary_button.clicked.connect(self._open_glossary_editor)
+        history_row.addWidget(self.glossary_button)
         key_layout.addLayout(history_row)
         self._refresh_translation_provider_ui()
+        self._refresh_game_profile_combo()
         page_layout.addWidget(key_card)
 
         result_row = QHBoxLayout()
@@ -1222,7 +1291,7 @@ class MainWindow(QMainWindow):
         self.config.overlays = self.box_configs
         self.config.region = self.box_configs[0].capture_region if self.box_configs else None
         self.region = self.config.region
-        self.config.save()
+        self._persist_config()
 
     def _set_captions_in_external_capture(self, include: bool) -> None:
         include = bool(include)
@@ -1440,7 +1509,7 @@ class MainWindow(QMainWindow):
         self.update_button.setEnabled(False)
         self.update_button.setText("Verificando…")
         worker = UpdateWorker(
-            lambda _progress, _cancel: UpdateManager().check_for_update(APP_VERSION)
+            lambda _progress, _cancel: UpdateManager().check_for_update_details(APP_VERSION)
         )
         self._connect_update_worker(worker)
         self._update_worker = worker
@@ -1458,7 +1527,7 @@ class MainWindow(QMainWindow):
         if operation == "check":
             self._on_update_check_finished(result)
         elif operation == "download" and isinstance(result, Path):
-            self._launch_update_installer(result)
+            self._confirm_verified_installer_and_launch(result)
 
     def _on_update_worker_failed(self, message: str) -> None:
         self._reset_update_controls()
@@ -1478,30 +1547,69 @@ class MainWindow(QMainWindow):
         self.update_button.setText("Verificar atualização")
 
     def _on_update_check_finished(self, result: object) -> None:
-        if result is None:
+        installed_version = APP_VERSION
+        if isinstance(result, UpdateCheckResult):
+            installed_version = result.installed_version
+            update = result.available_update
+            if update is None:
+                if result.installed_is_newer:
+                    message = (
+                        f"Versão instalada: {result.installed_version}.\n"
+                        f"Versão mais recente publicada: {result.latest_version}.\n\n"
+                        "Esta instalação está à frente da versão publicada. "
+                        "Por isso, o Yomirai não vai substituí-la."
+                    )
+                else:
+                    message = (
+                        f"O Yomirai está atualizado.\n"
+                        f"Versão instalada: {result.installed_version}.\n"
+                        f"Versão mais recente publicada: {result.latest_version}."
+                    )
+                QMessageBox.information(self, "Atualização", message)
+                return
+        elif result is None:
+            # Compatibility with callers still returning the older result shape.
             QMessageBox.information(
                 self,
                 "Atualização",
-                f"O Yomirai já está na versão mais recente ({APP_VERSION}).",
+                f"O Yomirai está na versão {APP_VERSION}; não foi encontrada uma versão mais recente.",
             )
             return
-        if not isinstance(result, UpdateInfo):
+        elif isinstance(result, UpdateInfo):
+            update = result
+        else:
             QMessageBox.warning(self, "Atualização", "O GitHub retornou uma resposta inválida.")
             return
         if not getattr(sys, "frozen", False):
             if self._confirm_yes_no(
                 "Atualização disponível",
-                f"A versão {result.version} está disponível. Esta cópia de desenvolvimento não pode ser substituída automaticamente. Deseja abrir a página oficial de downloads?",
+                f"Versão instalada: {installed_version}.\nVersão disponível: {update.version}.\n\n"
+                "Esta cópia de desenvolvimento não pode ser substituída pelo atualizador. "
+                "Deseja abrir a página oficial para baixar a versão publicada?",
             ):
-                QDesktopServices.openUrl(QUrl(RELEASES_PAGE_URL))
+                QDesktopServices.openUrl(QUrl(update.release_url or RELEASES_PAGE_URL))
             return
-        size_mb = max(1, round(result.asset_size / (1024 * 1024)))
+        size_mb = max(1, round(update.asset_size / (1024 * 1024)))
         if not self._confirm_yes_no(
             "Atualização disponível",
-            f"A versão {result.version} está disponível ({size_mb} MB). Deseja baixar e instalar agora? O Yomirai será fechado durante a atualização.",
+            f"Versão instalada: {installed_version}.\nVersão disponível: {update.version} ({size_mb} MB).\n\n"
+            "O Yomirai vai baixar o instalador, conferir o arquivo e abri-lo. "
+            "Depois, siga as etapas do instalador para concluir. Deseja continuar?",
         ):
             return
-        self._start_update_download(result)
+        self._start_update_download(update)
+
+    def _confirm_verified_installer_and_launch(self, installer: Path) -> None:
+        if not installer.is_file():
+            self._launch_update_installer(installer)
+            return
+        QMessageBox.information(
+            self,
+            "Download concluído",
+            "O instalador foi baixado e a conferência de integridade passou. "
+            "O instalador será aberto agora; siga as instruções na tela para terminar a atualização.",
+        )
+        self._launch_update_installer(installer)
 
     def _start_update_download(self, update: UpdateInfo) -> None:
         self._update_operation = "download"
@@ -2026,6 +2134,302 @@ class MainWindow(QMainWindow):
     def _state(self, box_id: str | None = None) -> dict[str, object]:
         return self.box_states.get(box_id, self._legacy_state) if box_id else self._legacy_state
 
+    def _profile_snapshot(self, name: str) -> GameProfileConfig:
+        profile = GameProfileConfig(name=name)
+        self._copy_current_settings_to_profile(profile)
+        return profile
+
+    def _copy_current_settings_to_profile(self, profile: GameProfileConfig) -> None:
+        profile.source_language = self.config.source_language
+        profile.translation_provider = self.config.translation_provider
+        profile.overlay_mode = self.config.overlay_mode
+        profile.azure_translator_region = self.config.azure_translator_region
+        profile.overlays = copy.deepcopy(getattr(self, "box_configs", self.config.overlays))
+
+    def _persist_config(self) -> None:
+        profile = next(
+            (item for item in self.config.game_profiles
+             if item.profile_id == self.config.active_game_profile_id),
+            None,
+        )
+        if profile is not None:
+            self._copy_current_settings_to_profile(profile)
+        self.config.save()
+
+    def _apply_profile_to_config(self, profile: GameProfileConfig) -> None:
+        self.config.source_language = profile.source_language
+        self.config.translation_provider = profile.translation_provider
+        self.config.overlay_mode = profile.overlay_mode
+        self.config.azure_translator_region = profile.azure_translator_region
+        self.config.overlays = copy.deepcopy(profile.overlays)
+        self.config.region = (
+            copy.deepcopy(profile.overlays[0].capture_region)
+            if profile.overlays else None
+        )
+
+    def _refresh_game_profile_combo(self) -> None:
+        if not hasattr(self, "game_profile_combo"):
+            return
+        busy = (
+            self._timer.isActive()
+            or self._job_running
+            or self._ocr_running
+            or self._translation_running
+            or self._argos_setup_task is not None
+            or (self._selector is not None and self._selector.isVisible())
+        )
+        self.game_profile_combo.blockSignals(True)
+        self.game_profile_combo.clear()
+        for profile in self.config.game_profiles:
+            self.game_profile_combo.addItem(profile.name, profile.profile_id)
+        index = self.game_profile_combo.findData(self.config.active_game_profile_id)
+        self.game_profile_combo.setCurrentIndex(max(0, index))
+        self.game_profile_combo.setEnabled(not busy)
+        self.profile_delete_button.setEnabled(
+            len(self.config.game_profiles) > 1 and not busy
+        )
+        self.game_profile_combo.blockSignals(False)
+
+    def _activate_game_profile(self, index: int) -> None:
+        if index < 0:
+            return
+        profile_id = self.game_profile_combo.itemData(index)
+        if profile_id == self.config.active_game_profile_id:
+            return
+        if (
+            self._timer.isActive()
+            or self._job_running
+            or self._ocr_running
+            or self._translation_running
+            or self._argos_setup_task is not None
+            or (self._selector is not None and self._selector.isVisible())
+        ):
+            self._refresh_game_profile_combo()
+            self.status_label.setText("Pause a captura antes de trocar o perfil do jogo.")
+            return
+        self._persist_config()
+        profile = next((item for item in self.config.game_profiles if item.profile_id == profile_id), None)
+        if profile is None:
+            self._refresh_game_profile_combo()
+            return
+        self.config.active_game_profile_id = profile.profile_id
+        self._apply_profile_to_config(profile)
+        self.pipeline.set_source_language(self.config.source_language)
+        self.pipeline.set_translation_provider(self.config.translation_provider)
+        self.pipeline.azure_translator.set_resource_region(self.config.azure_translator_region)
+        for overlay in set(self.box_overlays.values()) | {self.overlay}:
+            overlay.close()
+            overlay.deleteLater()
+        self.box_configs = self.config.overlays
+        self.box_overlays = {}
+        self.box_states = {}
+        self._legacy_state = self._new_box_state()
+        self._pending_translations.clear()
+        self._last_text = ""
+        self.overlay = TranslationOverlay(
+            "default", theme=CAPTION_OVERLAY_THEME,
+            exclude_from_capture=not self.config.include_captions_in_external_capture,
+        )
+        for index, box in enumerate(self.box_configs):
+            overlay = self.overlay if index == 0 else TranslationOverlay(
+                box.box_id, font_family=box.font_family, font_size=box.font_size,
+                background_opacity=box.background_opacity, locked=box.locked,
+                theme=CAPTION_OVERLAY_THEME,
+                exclude_from_capture=not self.config.include_captions_in_external_capture,
+            )
+            self._configure_overlay(box, overlay)
+            self.box_overlays[box.box_id] = overlay
+            self.box_states[box.box_id] = self._new_box_state()
+        if self.box_configs:
+            self.overlay = self.box_overlays[self.box_configs[0].box_id]
+        self.region = self.box_configs[0].capture_region if self.box_configs else None
+        for combo, value in (
+            (self.source_language_combo, self.config.source_language),
+            (self.translation_provider_combo, self.config.translation_provider),
+            (self.mode_combo, self.config.overlay_mode),
+        ):
+            combo.blockSignals(True)
+            combo.setCurrentIndex(max(0, combo.findData(value)))
+            combo.blockSignals(False)
+        self.azure_region_edit.setText(self.config.azure_translator_region)
+        self.japanese_translation_note.setVisible(self.config.source_language == "JA")
+        self._sync_popup_source_language(self.config.source_language)
+        self._refresh_translation_provider_ui()
+        self._refresh_box_list()
+        self._update_region_label()
+        self.original_label.setText("—")
+        self.translation_label.setText("A tradução aparecerá aqui.")
+        self._refresh_game_profile_combo()
+        self.config.save()
+        self.status_label.setText(f"Perfil carregado: {profile.name}.")
+
+    def _save_profile_as(self) -> None:
+        name, accepted = QInputDialog.getText(self, "Novo perfil", "Nome do jogo:")
+        name = " ".join(name.split())
+        if not accepted or not name:
+            return
+        if len(name) > 80:
+            QMessageBox.information(self, "Perfil do jogo", "O nome pode ter até 80 caracteres.")
+            return
+        if any(item.name.casefold() == name.casefold() for item in self.config.game_profiles):
+            QMessageBox.information(self, "Perfil do jogo", "Já existe um perfil com esse nome.")
+            return
+        if len(self.config.game_profiles) >= MAX_GAME_PROFILES:
+            QMessageBox.information(self, "Perfil do jogo", "O limite de 50 perfis foi atingido.")
+            return
+        profile = GameProfileConfig(name=name)
+        self._copy_current_settings_to_profile(profile)
+        self.config.game_profiles.append(profile)
+        self.config.active_game_profile_id = profile.profile_id
+        self.config.save()
+        self._refresh_game_profile_combo()
+        self.status_label.setText(f"Perfil criado: {profile.name}.")
+
+    def _save_active_profile(self) -> None:
+        profile = next(
+            (item for item in self.config.game_profiles
+             if item.profile_id == self.config.active_game_profile_id), None
+        )
+        if profile is None:
+            return
+        self._copy_current_settings_to_profile(profile)
+        self.config.save()
+        self.status_label.setText(f"Perfil salvo: {profile.name}.")
+
+    def _delete_active_profile(self) -> None:
+        if len(self.config.game_profiles) <= 1:
+            return
+        if (
+            self._timer.isActive()
+            or self._job_running
+            or self._ocr_running
+            or self._translation_running
+            or self._argos_setup_task is not None
+            or (self._selector is not None and self._selector.isVisible())
+        ):
+            self.status_label.setText("Pause a captura e aguarde o processamento antes de apagar um perfil.")
+            return
+        if not self._confirm_yes_no(
+            "Apagar perfil?", "As configurações salvas deste jogo serão removidas. Deseja continuar?"
+        ):
+            return
+        self.config.game_profiles = [
+            profile for profile in self.config.game_profiles
+            if profile.profile_id != self.config.active_game_profile_id
+        ]
+        # Keep the deleted ID until activation starts so it knows the new profile differs.
+        self._refresh_game_profile_combo()
+        self._activate_game_profile(0)
+
+    def _update_glossary(self, entries: list[GlossaryEntry]) -> None:
+        self.config.glossary_entries = entries
+        self.pipeline.set_glossary_entries(entries)
+        self._glossary_revision += 1
+        self._reset_state()
+        self._last_text = ""
+        self._last_submitted_digest = ""
+        self._candidate_text = ""
+        self._candidate_confirmations = 0
+        self._next_candidate_due = 0.0
+        for box_id in self.box_states:
+            self._reset_state(box_id)
+        try:
+            self.config.save()
+        except OSError:
+            self.status_label.setText(
+                "Glossário atualizado nesta sessão, mas não foi possível salvar as preferências."
+            )
+        else:
+            self.status_label.setText(
+                f"Glossário salvo: {len(entries)} termos. As regras novas valem na próxima leitura."
+            )
+
+    def _open_glossary_editor(self) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Glossário personalizado")
+        dialog.resize(620, 420)
+        layout = QVBoxLayout(dialog)
+        help_text = QLabel(
+            "As regras procuram palavras ou expressões no resultado traduzido e as trocam pela "
+            "forma escolhida. A substituição acontece no seu computador, após a tradução."
+        )
+        help_text.setWordWrap(True)
+        help_text.setObjectName("muted")
+        layout.addWidget(help_text)
+        table = QTableWidget(dialog)
+        table.setColumnCount(2)
+        table.setHorizontalHeaderLabels(["Expressão na tradução", "Substituir por"])
+        table.horizontalHeader().setStretchLastSection(True)
+        table.setRowCount(len(self.config.glossary_entries))
+        for row, entry in enumerate(self.config.glossary_entries):
+            table.setItem(row, 0, QTableWidgetItem(entry.match_text))
+            table.setItem(row, 1, QTableWidgetItem(entry.preferred_text))
+        layout.addWidget(table, 1)
+        actions = QHBoxLayout()
+        add_row = QPushButton("Adicionar termo")
+        def add_glossary_row() -> None:
+            if table.rowCount() >= MAX_GLOSSARY_ENTRIES:
+                QMessageBox.information(
+                    dialog, "Glossário", f"O glossário aceita até {MAX_GLOSSARY_ENTRIES} termos."
+                )
+                return
+            table.insertRow(table.rowCount())
+
+        add_row.clicked.connect(add_glossary_row)
+        remove_row = QPushButton("Remover selecionado")
+        remove_row.clicked.connect(lambda: table.removeRow(table.currentRow()) if table.currentRow() >= 0 else None)
+        actions.addWidget(add_row)
+        actions.addWidget(remove_row)
+        actions.addStretch(1)
+        layout.addLayout(actions)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Save,
+            parent=dialog,
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Save).setText("Salvar glossário")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        entries = []
+        seen_terms: set[str] = set()
+        for row in range(table.rowCount()):
+            match_item = table.item(row, 0)
+            preferred_item = table.item(row, 1)
+            if match_item is None and preferred_item is None:
+                continue
+            match_text = match_item.text() if match_item else ""
+            preferred_text = preferred_item.text() if preferred_item else ""
+            if len(match_text) > 200 or len(preferred_text) > 200:
+                QMessageBox.warning(
+                    self, "Glossário", f"Cada campo aceita até 200 caracteres (linha {row + 1})."
+                )
+                return
+            entry = GlossaryEntry.from_dict({
+                "match_text": match_text,
+                "preferred_text": preferred_text,
+            })
+            if entry is None:
+                QMessageBox.warning(
+                    self, "Glossário", f"Confira o termo da linha {row + 1}. Preencha os dois campos com textos diferentes."
+                )
+                return
+            if entry.match_text.casefold() in seen_terms:
+                QMessageBox.warning(
+                    self, "Glossário", f'O termo "{entry.match_text}" aparece mais de uma vez.'
+                )
+                return
+            seen_terms.add(entry.match_text.casefold())
+            entries.append(entry)
+        if len(entries) > MAX_GLOSSARY_ENTRIES:
+            QMessageBox.warning(
+                self, "Glossário", f"O glossário aceita até {MAX_GLOSSARY_ENTRIES} termos."
+            )
+            return
+        self._update_glossary(entries)
+
     def _update_source_language(self) -> None:
         source_language = self.source_language_combo.currentData()
         if source_language == self.pipeline.source_language:
@@ -2046,7 +2450,7 @@ class MainWindow(QMainWindow):
             return
         self.pipeline.set_source_language(source_language)
         self.config.source_language = source_language
-        self.config.save()
+        self._persist_config()
         self.japanese_translation_note.setVisible(source_language == "JA")
         if self.config.translation_provider == "argos":
             language_name = "japonês" if source_language == "JA" else "inglês"
@@ -2118,7 +2522,7 @@ class MainWindow(QMainWindow):
             return
         self.pipeline.set_translation_provider(provider)
         self.config.translation_provider = provider
-        self.config.save()
+        self._persist_config()
         for state in [self._legacy_state, *self.box_states.values()]:
             state.update(failed_text="", failure_count=0, retry_after=0.0)
         self._refresh_translation_provider_ui()
@@ -2152,6 +2556,7 @@ class MainWindow(QMainWindow):
         self.argos_setup_button.setEnabled(False)
         self.translation_provider_combo.setEnabled(False)
         self.source_language_combo.setEnabled(False)
+        self._refresh_game_profile_combo()
         self.argos_status_label.setText("Preparando o catálogo Argos…")
         self.thread_pool.start(self._argos_setup_task)
 
@@ -2165,6 +2570,7 @@ class MainWindow(QMainWindow):
         self.argos_setup_button.setEnabled(True)
         self.translation_provider_combo.setEnabled(True)
         self.source_language_combo.setEnabled(True)
+        self._refresh_game_profile_combo()
         self.argos_status_label.setText(message)
         if success:
             self._argos_ready_languages.add(self._argos_setup_source_language)
@@ -2219,7 +2625,7 @@ class MainWindow(QMainWindow):
         self.config.azure_translator_region = region
         self.pipeline.azure_translator.set_resource_region(region)
         try:
-            self.config.save()
+            self._persist_config()
         except OSError:
             self.azure_api_key_status.setText(
                 "A região será usada nesta sessão, mas não foi possível salvar as preferências."
@@ -2464,6 +2870,7 @@ class MainWindow(QMainWindow):
             self.status_label.setText("Captura pausada.")
             self._hide_caption_overlays(clear_text=True)
             if self._popup: self._popup.refresh_capture_state(False)
+            self._refresh_game_profile_combo()
             return
         if not self._capture_boxes():
             self.status_label.setText("Selecione uma região de diálogo antes de iniciar a captura.")
@@ -2472,6 +2879,7 @@ class MainWindow(QMainWindow):
             return
         for box_id, _ in self._capture_boxes(): self._reset_state(box_id)
         self._timer.start()
+        self._refresh_game_profile_combo()
         self._sync_capture_control()
         self.side_status_title.setText("CAPTURA EM ANDAMENTO")
         self.side_status_copy.setText("O Yomirai está acompanhando as regiões configuradas.")
@@ -2583,6 +2991,7 @@ class MainWindow(QMainWindow):
         self.side_status_copy.setText("A captura parou após um erro. Confira a mensagem e tente iniciar novamente.")
         self._hide_caption_overlays(clear_text=True)
         if getattr(self, "_popup", None): self._popup.refresh_capture_state(False)
+        self._refresh_game_profile_combo()
         self.status_label.setText(f"Captura pausada após uma falha: {error}. Tente iniciar novamente.")
 
     def _submit_image(self, image: Image.Image, digest: str, box_id: str | None = None) -> None:
@@ -2609,6 +3018,7 @@ class MainWindow(QMainWindow):
             self._pending_translations[box_id] = (text, digest, generation)
             return
         self._translation_running = True
+        self._state(box_id)["glossary_revision"] = self._glossary_revision
         self._active_automatic_translation = (box_id, text, digest)
         self._active_automatic_generation = generation
         self._state(box_id)["last_digest"] = digest
@@ -2636,6 +3046,7 @@ class MainWindow(QMainWindow):
 
     def _on_automatic_ocr_finished(self, box_id: str | None, digest: str, original: str, error: str) -> None:
         self._ocr_running = False
+        self._refresh_game_profile_combo()
         generation = self._active_ocr_generation
         self._active_ocr_generation = None
         if generation is not None and generation != self._capture_generation:
@@ -2666,6 +3077,7 @@ class MainWindow(QMainWindow):
         original: str, translated: str, error: str,
     ) -> None:
         self._translation_running = False
+        self._refresh_game_profile_combo()
         self._active_automatic_translation = None
         generation = self._active_automatic_generation
         self._active_automatic_generation = None
@@ -2674,6 +3086,13 @@ class MainWindow(QMainWindow):
             self._start_next_pending_translation()
             return
         state = self._state(box_id)
+        if int(state.get("glossary_revision", self._glossary_revision)) != self._glossary_revision:
+            state.update(
+                last_text="", last_digest="", candidate_text="", confirmations=0,
+                failed_text="", failure_count=0, retry_after=0.0, next_due=0.0,
+            )
+            self._start_next_pending_translation()
+            return
         is_current = generation is None or generation == self._capture_generation
         if is_current and original and translated:
             state["last_text"] = source
@@ -2732,6 +3151,7 @@ class MainWindow(QMainWindow):
 
     def _on_processing_finished(self, original: str, translated: str, error: str) -> None:
         self._job_running = False
+        self._refresh_game_profile_combo()
         generation = self._active_manual_generation
         self._active_manual_generation = None
         if generation is not None and generation != self._capture_generation:
@@ -2785,7 +3205,7 @@ class MainWindow(QMainWindow):
 
     def _update_mode(self) -> None:
         mode = self.mode_combo.currentData()
-        self.config.overlay_mode = mode; self.config.save()
+        self.config.overlay_mode = mode; self._persist_config()
         for overlay in set(self.box_overlays.values()) | {self.overlay}: overlay.set_mode(mode)
 
     def _toggle_overlay_mode(self) -> None:

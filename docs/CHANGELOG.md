@@ -1,5 +1,15 @@
 # Changelog
 
+## Preparação da beta 0.3.0 — 2026-12-08 (aguardando publicação)
+
+- Perfis de jogo selecionáveis manualmente guardam idioma, provedor, modo, região Azure e caixas/estilos. O botão para criar um perfil agora se chama **Criar perfil**.
+- Glossário global aplica substituições sem diferenciar maiúsculas/minúsculas no resultado traduzido, inclusive após uma resposta da cache; aceita até 500 regras.
+- Atualizador mostra versões instalada e publicada, distingue builds locais mais novos, explica as etapas e informa quando a verificação SHA-256 foi concluída.
+- Pacotes locais preparados para `0.3.0-beta`/`0.3.0`. O manifesto público ainda aponta para `0.2.2-beta`, até a publicação dos assets.
+- ZIP portátil: 227.039.203 bytes (216,5 MiB), SHA-256 `3FC9BB64027765BFC0C0E210E705F066FF0284B4C64556B20DE6A60D49FFBECC`. Inspeção, extração e inicialização por 20 s passaram.
+- Instalador Windows: 146.136.206 bytes (139,4 MiB), SHA-256 `28771987A819EA2CA8EEBF16CD56E399E2EC2D8DE9F3A99AF2328CEC18FB3354`; produto 0.3.0, sem assinatura digital.
+- As suítes completas passaram nas duas cópias: **236 testes** na raiz e **236** em `github/`. O teste automatizado de instalação foi interrompido pelo guard porque já existe uma instalação registrada; ela não foi alterada.
+
 ## Publicação da beta 0.2.2 — 2026-12-07
 
 - O usuário relatou que a instalação iniciada pelo botão falha com uma mensagem de caracteres inválidos no caminho. O atualizador passava o argumento `/DIR` a `subprocess.Popen` com aspas embutidas em um argumento de lista; no Windows, a conversão da lista para linha de comando escapava essas aspas e o Inno Setup interpretava o destino incorretamente.
