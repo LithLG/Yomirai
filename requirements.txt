@@ -3,4 +3,5 @@ mss>=10.2,<12
 Pillow>=13.0.0,<14
 requests>=2.32.4,<3
 python-dotenv>=1.2.2,<2
-argostranslate>=1.11,<2
+# Pin upstream commit 17ed1a9 until PyPI publishes this change: Stanza becomes optional.
+argostranslate @ git+https://github.com/argosopentech/argos-translate.git@17ed1a9b055c5ba1b51d76b683bbb0c64e2a4a88

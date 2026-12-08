@@ -10,6 +10,8 @@ O projeto tem como alvo inicial o Windows 10/11 e recomenda Python 3.12.
 2. Instale as dependências com pip install -r requirements-ocr.txt.
 3. Instale os testes com pip install -r requirements-dev.txt.
 
+O Argos está temporariamente fixado a um commit oficial do Git porque a versão publicada no PyPI instala Stanza 1.10.1, que consta em um alerta de segurança. O Git precisa estar instalado e disponível no PATH para instalar as dependências. Para gerar um pacote, use um ambiente Python 3.12 novo; ambientes antigos podem manter Stanza e PyTorch mesmo depois de atualizar os requisitos. O script de build recusa versões antigas do Argos e essas dependências opcionais residuais.
+
 ## Validar alterações
 
 Defina QT_QPA_PLATFORM como offscreen e execute python -m pytest -q.

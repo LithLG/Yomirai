@@ -30,6 +30,15 @@ if ($LASTEXITCODE -ne 0) {
     throw "Dependências de build ausentes. Instale requirements-build.txt no ambiente Python 3.12."
 }
 
+$argosVersion = & $python -c "from importlib.metadata import version; print(version('argostranslate'))"
+if ($LASTEXITCODE -ne 0 -or $argosVersion.Trim() -ne "1.11.1") {
+    throw "Este build exige Argos Translate 1.11.1. Recrie o ambiente Python 3.12 e instale requirements-build.txt."
+}
+$optionalArgosDependencies = & $python -c "from importlib.util import find_spec; print(', '.join(name for name in ('stanza', 'torch') if find_spec(name)))"
+if ($LASTEXITCODE -ne 0 -or -not [string]::IsNullOrWhiteSpace($optionalArgosDependencies)) {
+    throw "O ambiente contém dependências Argos opcionais antigas ($optionalArgosDependencies). Use um ambiente Python 3.12 limpo."
+}
+
 $specPath = Join-Path $repoRoot "Yomirai.spec"
 $distRoot = Join-Path $repoRoot "dist"
 $workRoot = Join-Path $repoRoot "build\pyinstaller"

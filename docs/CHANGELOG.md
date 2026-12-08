@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-07 — Correção da auditoria de dependências no Windows
+
+- A execução `47942802547` confirmou que os testes estavam passando; a auditoria falhava porque Argos 1.11.0 do PyPI exige Stanza 1.10.1, afetado por um alerta de segurança.
+- Os requisitos fixam o commit upstream oficial `17ed1a9` (Argos 1.11.1), que deixa Stanza/PyTorch opcionais. O build agora rejeita Argos antigo e dependências opcionais residuais; o guia explica que Git é necessário e que builds devem usar ambiente limpo.
+- Validação: 220 testes passaram nas duas cópias. Instalação limpa Windows/Python 3.12.10 instalou Argos 1.11.1, não instalou Stanza e `pip-audit` não encontrou vulnerabilidades nas dependências auditáveis. Como Argos vem de uma URL Git, `pip-audit` o marca como não encontrado no PyPI; o commit está fixado. A repetição do CI após enviar a correção permanece pendente.
+- A beta publicada `0.2.0` não foi reconstruída; seus assets ainda correspondem ao runtime anterior.
+
 ## 0.2.0-beta — 2026-12-07
 
 - Publicada como prerelease `v0.2.0-beta`: [baixar no GitHub](https://github.com/LithLG/Yomirai/releases/tag/v0.2.0-beta). Inclui os recursos e correções pendentes desde a 0.1.0, entre eles atalhos globais configuráveis, ícones Lucide locais e verificação de atualização por manifesto com checagem SHA-256.

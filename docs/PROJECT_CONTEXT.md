@@ -54,6 +54,9 @@ Captura, OCR, tradução, cache e interface ficam em módulos separados. A captu
 
 ## Validação mais recente
 
+- CI Windows/Python 3.12: a execução `47942802547` teve a suíte aprovada e a auditoria reprovada porque Argos 1.11.0 do PyPI fixa Stanza 1.10.1 (PYSEC-2026-3075). Os requisitos agora usam o commit upstream `17ed1a9`, Argos 1.11.1, que não instala Stanza/PyTorch por padrão; o script de empacotamento bloqueia builds com a versão antiga ou essas dependências opcionais residuais.
+- Instalação limpa local em Windows/Python 3.12.10 com `requirements-ocr.txt`: Argos 1.11.1 instalado, Stanza ausente e `pip-audit --path ...` sem vulnerabilidades conhecidas. `pip-audit` registra Argos como não auditável pelo índice PyPI porque veio de uma URL Git fixa; suas dependências transitivas foram auditadas. A repetição do workflow após enviar a correção ainda está pendente.
+
 - Atualização mais recente: **220 testes passaram** na raiz e na cópia pública, incluindo 21 testes de SVGs Lucide/renderização de ícones. A suíte da cópia pública foi repetida após a versão `0.2.0-beta` e passou em 4,71 s.
 - A troca para `updates/latest.json` passou em 24 testes focados e em 199 testes na suíte completa à época, tanto na árvore principal quanto em `github/`.
 - O gerador foi executado com o instalador beta já existente; o tamanho e o SHA-256 calculados corresponderam ao arquivo publicado. A pasta temporária foi removida.
