@@ -1,11 +1,12 @@
 # Changelog
 
-## Correção do atualizador — candidata 0.2.2-beta — 2026-12-07
+## Publicação da beta 0.2.2 — 2026-12-07
 
 - O usuário relatou que a instalação iniciada pelo botão falha com uma mensagem de caracteres inválidos no caminho. O atualizador passava o argumento `/DIR` a `subprocess.Popen` com aspas embutidas em um argumento de lista; no Windows, a conversão da lista para linha de comando escapava essas aspas e o Inno Setup interpretava o destino incorretamente.
 - A linha de comando agora usa a sintaxe documentada `/DIR="caminho"`, mantendo o executável identificado separadamente. Isso preserva o diretório atual da instalação e funciona com caminhos que contêm espaços.
-- Suíte local: 221 testes passaram na cópia pública e na árvore raiz. O teste novo valida a linha de comando e caminhos com espaços. Ainda não houve instalação manual real; a 0.2.2 está em preparação e não foi publicada.
-- Para atualizar uma instalação 0.2.0/0.2.1 com esse hotfix, será necessário executar manualmente o instalador corrigido uma vez; os instaladores já publicados são imutáveis e contêm o atualizador antigo.
+- Release publicada: [v0.2.2-beta](https://github.com/LithLG/Yomirai/releases/tag/v0.2.2-beta). ZIP: 227.024.567 bytes, SHA-256 `3C54D537318A55BA94B3F42A7DAC4CD4B20787358936DD9A42E1B7A35E471893`. Instalador: 146.136.617 bytes, SHA-256 `021DF46FFC79A301EB06A436F7ADFEA086C2C29AFCD07A76121C4227C102435A`; Inno Setup 6.7.3, `AppVersion 0.2.2`, sem assinatura.
+- CI Windows run `47963855072` passou com 221 testes e auditoria. O ZIP foi inspecionado, extraído e o app permaneceu aberto por 20 s. A instalação real não foi executada porque o guard encontrou uma instalação já registrada.
+- Instalações 0.2.0/0.2.1 precisam instalar manualmente a 0.2.2 uma vez; os instaladores anteriores não podem ser corrigidos no lugar. A validação da atualização em uma instalação existente ainda está pendente.
 
 ## Publicação da beta 0.2.1 — 2026-12-07
 
