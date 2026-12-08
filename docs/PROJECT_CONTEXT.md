@@ -4,7 +4,7 @@
 
 Yomirai é um aplicativo desktop para Windows que captura uma região da tela, reconhece diálogos em japonês ou inglês e mostra a tradução em caixas sobre a visual novel. Argos Translate é o provedor local padrão; DeepL e Azure Translator são opções de tradução em nuvem.
 
-O código-fonte está preparado para a beta `0.3.0-beta`, com perfis manuais por jogo, glossário personalizado e mensagens de atualização mais claras. Os pacotes Windows foram gerados e validados localmente. A publicação no GitHub ainda está pendente; até enviar `updates/latest.json`, o botão de atualização continua apontando para `v0.2.2-beta`.
+A prerelease `v0.3.0-beta` foi publicada no GitHub com ZIP e instalador Windows. `updates/latest.json` aponta para o instalador publicado e inclui seu tamanho e SHA-256 para o botão de atualização. A versão inclui perfis manuais por jogo, glossário personalizado e mensagens de atualização mais claras.
 
 O README público é a página de entrada para jogadores: apresenta o logotipo da marca com versões adequadas a temas claro/escuro, links de download da beta, primeiros passos, provedores, privacidade, compatibilidade e licenças. Instruções de desenvolvimento detalhadas permanecem em `CONTRIBUTING.md`.
 
@@ -58,7 +58,7 @@ Captura, OCR, tradução, cache e interface ficam em módulos separados. A captu
 
 ## Validação mais recente
 
-- Candidato `0.3.0-beta` (2026-12-08): suíte → **236 passed** na raiz e em `github/`. ZIP portátil: 227.039.203 bytes, SHA-256 `3FC9BB64027765BFC0C0E210E705F066FF0284B4C64556B20DE6A60D49FFBECC`; inspeção, extração e inicialização por 20 s passaram. Instalador: 146.136.206 bytes, SHA-256 `28771987A819EA2CA8EEBF16CD56E399E2EC2D8DE9F3A99AF2328CEC18FB3354`, produto 0.3.0, `NotSigned`. O teste de instalação foi interrompido pelo guard ao detectar uma instalação existente; ela não foi modificada. `git diff --check` passou. Publicação GitHub e teste de atualização em instalação existente ainda pendentes.
+- Release `v0.3.0-beta` (2026-12-08): suíte → **236 passed** na raiz e em `github/`. ZIP portátil: 227.039.203 bytes, SHA-256 `3FC9BB64027765BFC0C0E210E705F066FF0284B4C64556B20DE6A60D49FFBECC`; inspeção, extração e inicialização por 20 s passaram. Instalador: 146.136.206 bytes, SHA-256 `28771987A819EA2CA8EEBF16CD56E399E2EC2D8DE9F3A99AF2328CEC18FB3354`, produto 0.3.0, `NotSigned`. GitHub confirmou os dois assets enviados. O teste de instalação foi interrompido pelo guard ao detectar uma instalação existente; ela não foi modificada. Teste do botão em uma instalação real permanece pendente.
 
 - CI Windows/Python 3.12 `47954653220`, commit `1b07464`: **220 testes passaram em 12,24 s** e a auditoria concluiu com sucesso, sem vulnerabilidades conhecidas nas dependências auditáveis. `pip-audit` marca Argos 1.11.1 como não encontrado no PyPI porque veio de URL Git fixa; suas dependências transitivas foram auditadas. A execução anterior `47942802547` explica a correção: Argos 1.11.0 do PyPI instalava Stanza 1.10.1 (PYSEC-2026-3075).
 - Instalação limpa local em Windows/Python 3.12.10 com `requirements-ocr.txt`: Argos 1.11.1 instalado e importado, Stanza ausente, `pip-audit` sem vulnerabilidades conhecidas nas dependências auditáveis. O script de empacotamento bloqueia builds com a versão antiga ou dependências opcionais residuais. Os assets publicados da beta 0.2.0 ainda usam o runtime anterior.

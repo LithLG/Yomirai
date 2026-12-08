@@ -8,7 +8,7 @@
 
 <h1 align="center">Yomirai</h1>
 
-<p align="center"><strong>Traduza visual novels enquanto joga.</strong><br>Every story deserves to be understood.</p>
+<p align="center"><strong>Traduza visual novels enquanto joga.</strong><br>Cada história, mais perto de você.</p>
 
 <p align="center">Windows 10/11 x64 · Beta 0.3.0 · Licença MIT</p>
 
