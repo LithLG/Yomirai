@@ -1,5 +1,12 @@
 # Changelog
 
+## Correção do atualizador — candidata 0.2.2-beta — 2026-12-07
+
+- O usuário relatou que a instalação iniciada pelo botão falha com uma mensagem de caracteres inválidos no caminho. O atualizador passava o argumento `/DIR` a `subprocess.Popen` com aspas embutidas em um argumento de lista; no Windows, a conversão da lista para linha de comando escapava essas aspas e o Inno Setup interpretava o destino incorretamente.
+- A linha de comando agora usa a sintaxe documentada `/DIR="caminho"`, mantendo o executável identificado separadamente. Isso preserva o diretório atual da instalação e funciona com caminhos que contêm espaços.
+- Suíte local: 221 testes passaram na cópia pública e na árvore raiz. O teste novo valida a linha de comando e caminhos com espaços. Ainda não houve instalação manual real; a 0.2.2 está em preparação e não foi publicada.
+- Para atualizar uma instalação 0.2.0/0.2.1 com esse hotfix, será necessário executar manualmente o instalador corrigido uma vez; os instaladores já publicados são imutáveis e contêm o atualizador antigo.
+
 ## Publicação da beta 0.2.1 — 2026-12-07
 
 - Atualizado o runtime Argos para 1.11.1, que usa MiniSBD quando Stanza não está instalada. Isso remove do pacote a dependência vulnerável Stanza 1.10.1 e PyTorch; a interface e os recursos do Yomirai não mudaram. Consulte o alerta [PYSEC-2026-3075](https://osv.dev/vulnerability/PYSEC-2026-3075) e o [commit oficial do Argos](https://github.com/argosopentech/argos-translate/commit/17ed1a9b055c5ba1b51d76b683bbb0c64e2a4a88).

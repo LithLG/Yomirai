@@ -1568,8 +1568,13 @@ class MainWindow(QMainWindow):
             return
         install_directory = Path(sys.executable).resolve().parent
         try:
+            command_line = (
+                f"{subprocess.list2cmdline([str(installer)])} "
+                f'/DIR="{install_directory}"'
+            )
             subprocess.Popen(
-                [str(installer), f'/DIR="{install_directory}"'],
+                command_line,
+                executable=str(installer),
                 cwd=str(install_directory),
                 close_fds=True,
             )

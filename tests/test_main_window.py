@@ -144,6 +144,39 @@ def test_update_check_dispatches_a_worker_without_blocking_the_window(window) ->
     window._reset_update_controls()
 
 
+def test_update_installer_receives_a_valid_quoted_directory_argument(
+    window, monkeypatch, tmp_path: Path
+) -> None:
+    installer_dir = tmp_path / "updates with spaces"
+    install_dir = tmp_path / "Program Files" / "Yomirai"
+    installer_dir.mkdir()
+    install_dir.mkdir(parents=True)
+    installer = installer_dir / "Yomirai Setup.exe"
+    executable = install_dir / "Yomirai.exe"
+    installer.touch()
+    executable.touch()
+    received = {}
+
+    def fake_popen(command_line, **kwargs):
+        received.update(command_line=command_line, **kwargs)
+
+    monkeypatch.setattr(main_window_module.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(main_window_module.sys, "platform", "win32")
+    monkeypatch.setattr(main_window_module.sys, "executable", str(executable))
+    monkeypatch.setattr(window, "close", lambda: None)
+
+    window._launch_update_installer(installer)
+
+    assert received["command_line"] == (
+        f'{main_window_module.subprocess.list2cmdline([str(installer)])} '
+        f'/DIR="{install_dir.resolve()}"'
+    )
+    assert ' /DIR="' in received["command_line"]
+    assert received["executable"] == str(installer)
+    assert received["cwd"] == str(install_dir.resolve())
+    assert received["close_fds"] is True
+
+
 def test_automatic_capture_failure_pauses_and_clears_overlay(window) -> None:
     window.region = {"left": 0, "top": 0, "width": 100, "height": 50}
     window.overlay.set_text("こんにちは", "Olá")
